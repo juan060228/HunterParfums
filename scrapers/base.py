@@ -3,8 +3,17 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 import requests
+
+
+@dataclass(frozen=True)
+class PriceResult:
+    """Resultado de consultar un producto: precio actual y vendedor detectado."""
+
+    price: float
+    seller: str | None = None
 
 
 class ScraperError(Exception):

@@ -75,7 +75,24 @@ def _resolve_store_label(product: dict[str, Any]) -> str:
     return STORE_LABELS.get(store_key, str(product["tienda"]))
 
 
-def format_price_alert(product: dict[str, Any], current_price: float) -> str:
+def _format_seller_line(seller: str, seller_status: str | None) -> str:
+    """Genera la línea de vendedor verificable para Telegram Markdown."""
+    escaped = escape_markdown(seller)
+    if seller_status == "trusted":
+        return f"🛡️ *Vendedor:* {escaped} (Confiable ✅)"
+    if seller_status == "caution":
+        return f"⚠️ *Vendedor:* {escaped} (A consideración personal)"
+    if seller_status == "official":
+        return f"🛡️ *Vendedor:* {escaped} (Tienda directa ✅)"
+    return f"🏷️ *Vendedor:* {escaped}"
+
+
+def format_price_alert(
+    product: dict[str, Any],
+    current_price: float,
+    seller: str | None = None,
+    seller_status: str | None = None,
+) -> str:
     """Construye el mensaje Markdown de alerta de caída de precio."""
     name = escape_markdown(str(product["nombre"]))
     store_label = escape_markdown(_resolve_store_label(product))
@@ -85,10 +102,14 @@ def format_price_alert(product: dict[str, Any], current_price: float) -> str:
     savings_amount = max(0.0, target_price - current_price)
     savings_pct = (savings_amount / target_price * 100.0) if target_price > 0 else 0.0
 
+    seller_line = ""
+    if seller:
+        seller_line = f"\n{_format_seller_line(seller, seller_status)}"
+
     return (
         "🔥 *¡Bajó de precio un perfume en tu lista!*\n\n"
         f"🧴 *Perfume:* {name}\n"
-        f"🏪 *Tienda:* {store_label}\n"
+        f"🏪 *Tienda:* {store_label}{seller_line}\n"
         f"💰 *Precio actual:* ${current_price:,.2f} MXN\n"
         f"🎯 *Precio objetivo:* ${target_price:,.2f} MXN\n"
         f"📉 *Ahorro vs objetivo:* ${savings_amount:,.2f} MXN ({savings_pct:.1f}%)\n\n"
@@ -144,9 +165,19 @@ def send_telegram_message(
     return True
 
 
-def send_price_alert(product: dict[str, Any], current_price: float) -> bool:
+def send_price_alert(
+    product: dict[str, Any],
+    current_price: float,
+    seller: str | None = None,
+    seller_status: str | None = None,
+) -> bool:
     """Formatea y envía una alerta de caída de precio para un producto."""
-    message = format_price_alert(product, current_price)
+    message = format_price_alert(
+        product,
+        current_price,
+        seller=seller,
+        seller_status=seller_status,
+    )
     return send_telegram_message(message)
 
 

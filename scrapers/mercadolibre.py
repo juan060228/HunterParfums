@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup, Tag
 from scrapers.base import (
     CaptchaBlockedError,
     PriceNotFoundError,
+    PriceResult,
     ScraperError,
     fetch_html,
     parse_price,
@@ -273,18 +274,76 @@ def _meli_api_get(path: str, access_token: str, timeout: int = 15) -> Any:
         raise ScraperError("Respuesta inválida (no JSON) de Mercado Libre API") from exc
 
 
-def get_mercadolibre_price_via_api(
+MELI_SELLER_SELECTORS = (
+    ".ui-pdp-seller__header__title",
+    ".ui-seller-data-header__title",
+    ".ui-pdp-seller__link-trigger",
+    'a[href*="/tienda/"]',
+)
+
+
+def _clean_meli_seller(raw_text: str) -> str | None:
+    """Limpia prefijos de vendedor o tienda oficial en Mercado Libre."""
+    text = re.sub(r"\s+", " ", raw_text).strip()
+    if not text:
+        return None
+    text = re.sub(r"(?i)^(?:vendido\s+por|tienda\s+oficial)\s+", "", text)
+    text = re.sub(r"(?i)\s+(?:por|seguir|ver\s+más\s+datos.*)\s*$", "", text)
+    text = text.strip(" .,:;-")
+    return text or None
+
+
+def extract_mercadolibre_seller(html: str) -> str | None:
+    """Extrae el nombre del vendedor o tienda oficial desde el HTML de Mercado Libre."""
+    if is_mercadolibre_blocked(html):
+        return None
+
+    soup = BeautifulSoup(html, "html.parser")
+    for selector in MELI_SELLER_SELECTORS:
+        el = soup.select_one(selector)
+        if not el:
+            continue
+        cleaned = _clean_meli_seller(el.get_text(" ", strip=True))
+        if cleaned:
+            return cleaned
+    return None
+
+
+def _fetch_meli_seller_nickname(
+    seller_id: Any,
+    access_token: str,
+    timeout: int = 15,
+) -> str | None:
+    """Consulta de mejor esfuerzo el nickname de un vendedor en Mercado Libre API."""
+    if not seller_id:
+        return None
+    try:
+        user_data = _meli_api_get(f"/users/{seller_id}", access_token, timeout=timeout)
+    except ScraperError:
+        return None
+    if isinstance(user_data, dict):
+        nickname = str(user_data.get("nickname") or "").strip()
+        return nickname or None
+    return None
+
+
+def _get_mercadolibre_offer_via_api(
     kind: str,
     ml_id: str,
     access_token: str,
     timeout: int = 15,
-) -> float:
-    """Obtiene el precio en MXN desde la API oficial de Mercado Libre."""
+) -> PriceResult:
+    """Obtiene precio y vendedor en MXN desde la API oficial de Mercado Libre."""
     if kind == "item":
         data = _meli_api_get(f"/items/{ml_id}", access_token, timeout=timeout)
         price = parse_price(data.get("price") if isinstance(data, dict) else None)
         if price is not None:
-            return price
+            seller = _fetch_meli_seller_nickname(
+                data.get("seller_id") if isinstance(data, dict) else None,
+                access_token,
+                timeout=timeout,
+            )
+            return PriceResult(price=price, seller=seller)
         raise PriceNotFoundError(f"La API de Mercado Libre no devolvió precio para {ml_id}")
 
     # Catálogo (/products/{ml_id})
@@ -294,32 +353,53 @@ def get_mercadolibre_price_via_api(
         if isinstance(winner, dict):
             price = parse_price(winner.get("price"))
             if price is not None:
-                return price
+                seller = _fetch_meli_seller_nickname(
+                    winner.get("seller_id"), access_token, timeout=timeout
+                )
+                return PriceResult(price=price, seller=seller)
 
     items_data = _meli_api_get(f"/products/{ml_id}/items", access_token, timeout=timeout)
     results = items_data.get("results") if isinstance(items_data, dict) else None
-    valid_prices: list[float] = []
+    best_entry: dict[str, Any] | None = None
+    best_price: float | None = None
     if isinstance(results, list):
         for entry in results:
-            if isinstance(entry, dict):
-                price = parse_price(entry.get("price"))
-                if price is not None:
-                    valid_prices.append(price)
+            if not isinstance(entry, dict):
+                continue
+            price = parse_price(entry.get("price"))
+            if price is not None and (best_price is None or price < best_price):
+                best_price = price
+                best_entry = entry
 
-    if valid_prices:
-        return min(valid_prices)
+    if best_price is not None:
+        seller = _fetch_meli_seller_nickname(
+            best_entry.get("seller_id") if best_entry else None,
+            access_token,
+            timeout=timeout,
+        )
+        return PriceResult(price=best_price, seller=seller)
 
     raise PriceNotFoundError(
         f"Producto {ml_id} sin ofertas activas en la API de Mercado Libre"
     )
 
 
-def get_mercadolibre_price(
+def get_mercadolibre_price_via_api(
+    kind: str,
+    ml_id: str,
+    access_token: str,
+    timeout: int = 15,
+) -> float:
+    """Obtiene el precio en MXN desde la API oficial de Mercado Libre."""
+    return _get_mercadolibre_offer_via_api(kind, ml_id, access_token, timeout=timeout).price
+
+
+def get_mercadolibre_offer(
     url: str,
     timeout: int = 15,
     item_id: str | None = None,
-) -> float:
-    """Obtiene el precio en Mercado Libre México vía API OAuth (si hay credenciales) o HTML."""
+) -> PriceResult:
+    """Obtiene precio y vendedor en Mercado Libre vía API OAuth (si hay credenciales) o HTML."""
     access_token = os.getenv("MELI_ACCESS_TOKEN", "").strip()
     client_id = os.getenv("MELI_CLIENT_ID", "").strip()
     client_secret = os.getenv("MELI_CLIENT_SECRET", "").strip()
@@ -340,7 +420,7 @@ def get_mercadolibre_price(
                     client_id, client_secret, refresh_token, timeout=timeout
                 )
             try:
-                return get_mercadolibre_price_via_api(kind, ml_id, token, timeout=timeout)
+                return _get_mercadolibre_offer_via_api(kind, ml_id, token, timeout=timeout)
             except _MeliUnauthorizedError:
                 if not can_refresh:
                     raise
@@ -348,7 +428,7 @@ def get_mercadolibre_price(
                 new_token = refresh_mercadolibre_token(
                     client_id, client_secret, refresh_token, timeout=timeout
                 )
-                return get_mercadolibre_price_via_api(kind, ml_id, new_token, timeout=timeout)
+                return _get_mercadolibre_offer_via_api(kind, ml_id, new_token, timeout=timeout)
 
     status_code, html = fetch_html(
         url,
@@ -364,4 +444,16 @@ def get_mercadolibre_price(
     if status_code >= 400:
         raise ScraperError(f"Mercado Libre respondió con HTTP {status_code}.")
 
-    return extract_mercadolibre_price(html)
+    return PriceResult(
+        price=extract_mercadolibre_price(html),
+        seller=extract_mercadolibre_seller(html),
+    )
+
+
+def get_mercadolibre_price(
+    url: str,
+    timeout: int = 15,
+    item_id: str | None = None,
+) -> float:
+    """Obtiene el precio en Mercado Libre México vía API OAuth (si hay credenciales) o HTML."""
+    return get_mercadolibre_offer(url, timeout=timeout, item_id=item_id).price

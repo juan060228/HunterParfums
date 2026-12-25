@@ -4,22 +4,31 @@
     "nombre": "Mancera French Riviera Eau de Parfum 120ml",
     "tienda": "amazon",
     "url": "https://www.amazon.com.mx/dp/B0BW9CQ292",
-    "precio_objetivo": 2500.0
+    "precio_objetivo": 2500.0,
+    "solo_vendedores_confiables": true
   },
   {
-    "id": "mancera-french-riviera-120ml-oficial",
+    "id": "mancera-french-riviera-120ml-cazanova",
     "nombre": "Mancera French Riviera Eau de Parfum 120ml",
     "tienda": "oficial",
-    "tienda_nombre": "Perfumes de Marca MX",
-    "url": "https://perfumesdemarca.com.mx/products/french-riviera-de-mancera-edp-120-ml-unisex",
-    "precio_objetivo": 2200.0
+    "tienda_nombre": "Cazanova Online",
+    "url": "https://cazanovaonline.mx/products/perfume-1",
+    "precio_objetivo": 2400.0
   },
   {
-    "id": "ysl-y-edp-100ml-oficial",
+    "id": "ysl-y-edp-100ml-sohrelia",
     "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml",
     "tienda": "oficial",
-    "tienda_nombre": "Perfumes de Marca MX",
-    "url": "https://perfumesdemarca.com.mx/products/y-eau-de-parfum-de-yves-saint-laurent-100-ml-edp-para-caballero",
-    "precio_objetivo": 3000.0
+    "tienda_nombre": "Sohrelia Perfumería",
+    "url": "https://sohrelia.com/products/yves-saint-laurent-ysl-y-eau-de-parfum-100-ml-para-hombre",
+    "precio_objetivo": 2600.0
+  },
+  {
+    "id": "ysl-y-edp-100ml-arome",
+    "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml",
+    "tienda": "oficial",
+    "tienda_nombre": "Arome México",
+    "url": "https://arome.mx/products/y-hombre-yves-saint-lauren-edp",
+    "precio_objetivo": 2800.0
   }
 ]

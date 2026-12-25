@@ -12,6 +12,7 @@ from bs4 import BeautifulSoup, Tag
 from scrapers.base import (
     CaptchaBlockedError,
     PriceNotFoundError,
+    PriceResult,
     ScraperError,
     fetch_html,
     get_browser_headers,
@@ -257,3 +258,20 @@ def get_official_price(
         raise ScraperError(f"La tienda respondió con HTTP {status_code}")
 
     return extract_official_price(html, selector=selector)
+
+
+def get_official_offer(
+    url: str,
+    timeout: int = 15,
+    selector: str | None = None,
+    variant: str | None = None,
+    store_name: str | None = None,
+) -> PriceResult:
+    """Obtiene precio y etiqueta de tienda para una tienda oficial/confiable."""
+    price = get_official_price(url, timeout=timeout, selector=selector, variant=variant)
+    seller = (
+        (store_name or "").strip()
+        or urlsplit(url).netloc.removeprefix("www.")
+        or "Tienda oficial"
+    )
+    return PriceResult(price=price, seller=seller)

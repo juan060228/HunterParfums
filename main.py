@@ -23,12 +23,14 @@ from scrapers import (
     CaptchaBlockedError,
     PriceNotFoundError,
     ScraperError,
-    get_price,
+    get_offer,
 )
+from sellers import classify_seller, load_trusted_sellers
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PRODUCTS_PATH = BASE_DIR / "products.json"
 DEFAULT_STATE_PATH = BASE_DIR / "state.json"
+DEFAULT_TRUSTED_SELLERS_PATH = BASE_DIR / "trusted_sellers.json"
 
 REQUIRED_PRODUCT_KEYS = ("id", "nombre", "tienda", "url", "precio_objetivo")
 
@@ -127,17 +129,30 @@ def evaluate_price_state(
     return False, False
 
 
+def _seller_status_tag(seller_status: str) -> str:
+    """Devuelve etiqueta corta de verificación de vendedor para logs y consola."""
+    return {
+        "trusted": "confiable",
+        "caution": "a consideración",
+        "official": "tienda directa",
+        "untrusted": "NO confiable",
+        "unknown": "desconocido",
+    }.get(seller_status, seller_status)
+
+
 def run_check(
     products_path: Path,
     state_path: Path,
     test_mode: bool = False,
     delay_range: tuple[float, float] = (1.0, 2.5),
+    trusted_sellers_path: Path = DEFAULT_TRUSTED_SELLERS_PATH,
 ) -> int:
     """Ejecuta el ciclo de revisión de precios para todos los productos configurados."""
     # Cargar variables opcionales de APIs (KEEPA_API_KEY, MELI_*) desde .env local.
     load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
 
     products = load_products(products_path)
+    trusted_sellers = load_trusted_sellers(trusted_sellers_path)
     state = {} if test_mode else load_state(state_path)
     state_changed = False
     summary_lines: list[str] = []
@@ -162,7 +177,8 @@ def run_check(
         logger.info("Consultando '%s' (%s)...", name, store)
 
         try:
-            current_price = get_price(store, url, product=product)
+            offer = get_offer(store, url, product=product)
+            current_price = offer.price
         except CaptchaBlockedError as exc:
             detail = str(exc).rstrip(".")
             logger.error(
@@ -208,20 +224,51 @@ def run_check(
             summary_lines.append(f"- {name} ({store}): Error inesperado")
             continue
 
+        if store in ("oficial", "web"):
+            seller_status = "official"
+            seller_allowed = True
+        else:
+            require_trusted = bool(product.get("solo_vendedores_confiables", True))
+            allow_caution = bool(product.get("permitir_consideracion", False))
+            seller_status, _ = classify_seller(store, offer.seller, trusted_sellers)
+            seller_allowed = (
+                (not require_trusted)
+                or (seller_status == "trusted")
+                or (seller_status == "caution" and allow_caution)
+            )
+
+        seller_display = offer.seller or "desconocido"
+        seller_tag = _seller_status_tag(seller_status)
         status_label = "BAJO OBJETIVO" if current_price <= target_price else "sobre objetivo"
         line = (
             f"- {name} ({store}): ${current_price:,.2f} MXN "
-            f"(objetivo: ${target_price:,.2f} MXN) [{status_label}]"
+            f"(objetivo: ${target_price:,.2f} MXN) | "
+            f"Vendedor: {seller_display} [{seller_tag}] | [{status_label}]"
         )
         summary_lines.append(line)
         logger.info(
-            "Precio obtenido para '%s': $%.2f MXN (objetivo: $%.2f MXN).",
+            "Precio obtenido para '%s': $%.2f MXN (objetivo: $%.2f MXN) | "
+            "Vendedor: %s [%s].",
             name,
             current_price,
             target_price,
+            seller_display,
+            seller_tag,
         )
 
         if test_mode:
+            continue
+
+        if current_price <= target_price and not seller_allowed:
+            logger.warning(
+                "Alerta omitida para '%s': precio $%.2f MXN <= objetivo $%.2f MXN, "
+                "pero el vendedor '%s' [%s] no está autorizado en trusted_sellers.json.",
+                name,
+                current_price,
+                target_price,
+                seller_display,
+                seller_tag,
+            )
             continue
 
         should_notify, should_reset = evaluate_price_state(
@@ -237,7 +284,12 @@ def run_check(
                 name,
             )
             try:
-                sent = send_price_alert(product, current_price)
+                sent = send_price_alert(
+                    product,
+                    current_price,
+                    seller=offer.seller,
+                    seller_status=seller_status,
+                )
             except TelegramConfigError as exc:
                 logger.error("Configuración de Telegram incompleta: %s", exc)
                 continue
@@ -339,6 +391,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_STATE_PATH,
         help="Ruta al archivo de estado anti-spam (por defecto: state.json).",
     )
+    parser.add_argument(
+        "--trusted-sellers",
+        type=Path,
+        default=DEFAULT_TRUSTED_SELLERS_PATH,
+        help="Ruta al archivo de vendedores confiables (por defecto: trusted_sellers.json).",
+    )
     return parser.parse_args(argv)
 
 
@@ -350,6 +408,7 @@ def main(argv: list[str] | None = None) -> int:
             products_path=args.products,
             state_path=args.state,
             test_mode=args.test,
+            trusted_sellers_path=args.trusted_sellers,
         )
     except Exception as exc:
         logger.error("Error fatal: %s", exc)

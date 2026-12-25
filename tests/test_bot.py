@@ -1,4 +1,4 @@
-"""Pruebas unitarias offline para scrapers, APIs oficiales, notificador y anti-spam."""
+"""Pruebas unitarias offline para scrapers, APIs, filtro de vendedores y anti-spam."""
 
 from __future__ import annotations
 
@@ -16,18 +16,21 @@ from notifier import format_price_alert
 from scrapers.amazon import (
     extract_amazon_asin,
     extract_amazon_price,
+    extract_amazon_seller,
     get_amazon_price,
     get_amazon_price_via_keepa,
 )
 from scrapers.base import (
     CaptchaBlockedError,
     PriceNotFoundError,
+    PriceResult,
     ScraperError,
     parse_price,
 )
 from scrapers.mercadolibre import (
     extract_mercadolibre_id,
     extract_mercadolibre_price,
+    extract_mercadolibre_seller,
     get_mercadolibre_price,
     get_mercadolibre_price_via_api,
 )
@@ -35,6 +38,9 @@ from scrapers.official import (
     extract_official_price,
     get_official_price,
 )
+from sellers import classify_seller, load_trusted_sellers, normalize_seller_name
+
+TRUSTED_SELLERS_PATH = Path(__file__).resolve().parent.parent / "trusted_sellers.json"
 
 
 class TestParsePrice(unittest.TestCase):
@@ -56,6 +62,55 @@ class TestParsePrice(unittest.TestCase):
         self.assertIsNone(parse_price(True))
 
 
+class TestSellers(unittest.TestCase):
+    def setUp(self) -> None:
+        self.trusted = load_trusted_sellers(TRUSTED_SELLERS_PATH)
+
+    def test_normalize_seller_name(self) -> None:
+        self.assertEqual(normalize_seller_name("SOHRELIA PERFUMERÍA"), "sohrelia perfumeria")
+        self.assertEqual(normalize_seller_name("NEXU.STORE"), "nexu store")
+        self.assertEqual(normalize_seller_name("Kality USA (🇺🇸)"), "kality usa")
+
+    def test_classify_amazon_sellers(self) -> None:
+        self.assertEqual(
+            classify_seller("amazon", "Vendido y enviado por Amazon México", self.trusted)[0],
+            "trusted",
+        )
+        self.assertEqual(classify_seller("amazon", "NEXU.STORE", self.trusted)[0], "trusted")
+        self.assertEqual(classify_seller("amazon", "Arome México", self.trusted)[0], "trusted")
+        self.assertEqual(
+            classify_seller("amazon", "Perfumes Piratas Baratos", self.trusted)[0],
+            "untrusted",
+        )
+        self.assertEqual(classify_seller("amazon", None, self.trusted)[0], "unknown")
+
+    def test_classify_mercadolibre_sellers(self) -> None:
+        self.assertEqual(
+            classify_seller("mercadolibre", "SOHRELIA PERFUMERÍA", self.trusted)[0],
+            "trusted",
+        )
+        self.assertEqual(
+            classify_seller("mercadolibre", "Kality USA (🇺🇸)", self.trusted)[0],
+            "trusted",
+        )
+        self.assertEqual(
+            classify_seller("mercadolibre", "Al Haramain", self.trusted)[0],
+            "trusted",
+        )
+        self.assertEqual(
+            classify_seller("mercadolibre", "Protop", self.trusted)[0],
+            "caution",
+        )
+        self.assertEqual(
+            classify_seller("mercadolibre", "Compra Increible", self.trusted)[0],
+            "caution",
+        )
+        self.assertEqual(
+            classify_seller("mercadolibre", "Vendedor Desconocido XYZ", self.trusted)[0],
+            "untrusted",
+        )
+
+
 class TestAmazonScraper(unittest.TestCase):
     def test_primary_price_to_pay_whole_and_fraction(self) -> None:
         html = """
@@ -70,6 +125,13 @@ class TestAmazonScraper(unittest.TestCase):
         </body></html>
         """
         self.assertEqual(extract_amazon_price(html), 2499.5)
+
+    def test_extract_amazon_seller(self) -> None:
+        html_profile = '<a id="sellerProfileTriggerId">NEXU.STORE</a>'
+        self.assertEqual(extract_amazon_seller(html_profile), "NEXU.STORE")
+
+        html_merchant = '<div id="merchant-info">Vendido y enviado por Amazon México.</div>'
+        self.assertEqual(extract_amazon_seller(html_merchant), "Amazon México")
 
     def test_legacy_selector_fallback(self) -> None:
         html = """
@@ -136,7 +198,6 @@ class TestAmazonScraper(unittest.TestCase):
 
     def test_keepa_buybox_and_fallback_and_out_of_stock(self) -> None:
         mock_resp = Mock(status_code=200)
-        # Index 18 (Buy Box) has priority over index 0 (Amazon).
         current = [-1] * 20
         current[0] = 289900
         current[18] = 249950
@@ -144,7 +205,6 @@ class TestAmazonScraper(unittest.TestCase):
         with patch("scrapers.amazon.requests.get", return_value=mock_resp):
             self.assertEqual(get_amazon_price_via_keepa("B0BW9CQ292", "fake-key"), 2499.5)
 
-        # Fallback to index 0 (Amazon) when Buy Box is -1.
         current_amazon_only = [-1] * 20
         current_amazon_only[0] = 265000
         mock_resp.json.return_value = {
@@ -153,7 +213,6 @@ class TestAmazonScraper(unittest.TestCase):
         with patch("scrapers.amazon.requests.get", return_value=mock_resp):
             self.assertEqual(get_amazon_price_via_keepa("B0BW9CQ292", "fake-key"), 2650.0)
 
-        # Out of stock (-1 everywhere) raises PriceNotFoundError.
         mock_resp.json.return_value = {"products": [{"stats": {"current": [-1] * 20}}]}
         with patch("scrapers.amazon.requests.get", return_value=mock_resp):
             with self.assertRaises(PriceNotFoundError):
@@ -183,6 +242,10 @@ class TestMercadoLibreScraper(unittest.TestCase):
         </body></html>
         """
         self.assertEqual(extract_mercadolibre_price(html), 1649.99)
+
+    def test_extract_mercadolibre_seller(self) -> None:
+        html = '<h2 class="ui-pdp-seller__header__title">Vendido por SOHRELIA PERFUMERÍA</h2>'
+        self.assertEqual(extract_mercadolibre_seller(html), "SOHRELIA PERFUMERÍA")
 
     def test_andes_amount_ignores_previous_price(self) -> None:
         html = """
@@ -334,9 +397,10 @@ class TestNotifier(unittest.TestCase):
             "url": "https://www.amazon.com.mx/dp/B000000001",
             "precio_objetivo": 2000.0,
         }
-        msg = format_price_alert(product, 1500.0)
+        msg = format_price_alert(product, 1500.0, seller="Amazon México", seller_status="trusted")
         self.assertIn("Perfume\\_Test \\[100ml]\\*", msg)
         self.assertIn("Amazon México", msg)
+        self.assertIn("Confiable ✅", msg)
         self.assertIn("$1,500.00 MXN", msg)
         self.assertIn("$2,000.00 MXN", msg)
         self.assertIn("25.0%", msg)
@@ -347,20 +411,24 @@ class TestNotifier(unittest.TestCase):
             "id": "p2",
             "nombre": "YSL Y EDP",
             "tienda": "oficial",
-            "tienda_nombre": "Perfumes de Marca MX",
-            "url": "https://perfumesdemarca.com.mx/products/y-edp",
+            "tienda_nombre": "Cazanova Online",
+            "url": "https://cazanovaonline.mx/products/perfume-1",
             "precio_objetivo": 3500.0,
         }
-        self.assertIn("Perfumes de Marca MX", format_price_alert(with_name, 3399.0))
+        msg = format_price_alert(
+            with_name, 2790.0, seller="Cazanova Online", seller_status="official"
+        )
+        self.assertIn("Cazanova Online", msg)
+        self.assertIn("Tienda directa ✅", msg)
 
         without_name = {
             "id": "p3",
             "nombre": "YSL Y EDP",
             "tienda": "oficial",
-            "url": "https://www.perfumesdemarca.com.mx/products/y-edp",
+            "url": "https://www.cazanovaonline.mx/products/perfume-1",
             "precio_objetivo": 3500.0,
         }
-        self.assertIn("perfumesdemarca.com.mx", format_price_alert(without_name, 3399.0))
+        self.assertIn("cazanovaonline.mx", format_price_alert(without_name, 2790.0))
 
 
 class TestAntiSpamAndRunCheck(unittest.TestCase):
@@ -399,12 +467,17 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
         def run_with_price(price: float) -> list[float]:
             sent_prices: list[float] = []
 
-            def fake_alert(product: dict, current_price: float) -> bool:
+            def fake_alert(
+                product: dict,
+                current_price: float,
+                seller: str | None = None,
+                seller_status: str | None = None,
+            ) -> bool:
                 sent_prices.append(current_price)
                 return True
 
             with (
-                patch("main.get_price", return_value=price),
+                patch("main.get_offer", return_value=PriceResult(price=price, seller="Amazon México")),
                 patch("main.send_price_alert", side_effect=fake_alert),
             ):
                 code = bot_main.run_check(
@@ -412,52 +485,107 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                     self.state_path,
                     test_mode=False,
                     delay_range=(0.0, 0.0),
+                    trusted_sellers_path=TRUSTED_SELLERS_PATH,
                 )
             self.assertEqual(code, 0)
             return sent_prices
 
-        # 1. Primera caída <= objetivo -> notifica y guarda estado.
         self.assertEqual(run_with_price(2400.0), [2400.0])
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["perfume-amazon"]["last_notified_price"], 2400.0)
 
-        # 2. Mismo precio -> no notifica.
         self.assertEqual(run_with_price(2400.0), [])
-
-        # 3. Subió ligeramente pero sigue <= objetivo -> no notifica y conserva menor precio.
         self.assertEqual(run_with_price(2450.0), [])
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["perfume-amazon"]["last_notified_price"], 2400.0)
 
-        # 4. Baja aún más -> notifica y actualiza estado.
         self.assertEqual(run_with_price(2200.0), [2200.0])
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["perfume-amazon"]["last_notified_price"], 2200.0)
 
-        # 5. Sube por encima del objetivo -> no notifica y limpia estado.
         self.assertEqual(run_with_price(2800.0), [])
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
         self.assertNotIn("perfume-amazon", state)
 
-        # 6. Vuelve a caer <= objetivo -> vuelve a notificar.
         self.assertEqual(run_with_price(2490.0), [2490.0])
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
         self.assertEqual(state["perfume-amazon"]["last_notified_price"], 2490.0)
 
+    def test_untrusted_seller_skips_alert_and_state(self) -> None:
+        self.products_path.write_text(json.dumps([self.products[0]]), encoding="utf-8")
+        with (
+            patch(
+                "main.get_offer",
+                return_value=PriceResult(price=1800.0, seller="Perfumes Dudosos MX"),
+            ),
+            patch("main.send_price_alert") as mock_alert,
+        ):
+            code = bot_main.run_check(
+                self.products_path,
+                self.state_path,
+                test_mode=False,
+                delay_range=(0.0, 0.0),
+                trusted_sellers_path=TRUSTED_SELLERS_PATH,
+            )
+        self.assertEqual(code, 0)
+        mock_alert.assert_not_called()
+        self.assertEqual(json.loads(self.state_path.read_text(encoding="utf-8")), {})
+
+    def test_caution_seller_respects_permitir_consideracion_flag(self) -> None:
+        ml_product = dict(self.products[1])
+        self.products_path.write_text(json.dumps([ml_product]), encoding="utf-8")
+
+        # Por defecto bloquear "Protop"
+        with (
+            patch("main.get_offer", return_value=PriceResult(price=1500.0, seller="Protop")),
+            patch("main.send_price_alert") as mock_alert,
+        ):
+            bot_main.run_check(
+                self.products_path,
+                self.state_path,
+                test_mode=False,
+                delay_range=(0.0, 0.0),
+                trusted_sellers_path=TRUSTED_SELLERS_PATH,
+            )
+        mock_alert.assert_not_called()
+
+        # Con permitir_consideracion=True sí notifica con estado 'caution'
+        ml_product["permitir_consideracion"] = True
+        self.products_path.write_text(json.dumps([ml_product]), encoding="utf-8")
+        with (
+            patch("main.get_offer", return_value=PriceResult(price=1500.0, seller="Protop")),
+            patch("main.send_price_alert", return_value=True) as mock_alert,
+        ):
+            bot_main.run_check(
+                self.products_path,
+                self.state_path,
+                test_mode=False,
+                delay_range=(0.0, 0.0),
+                trusted_sellers_path=TRUSTED_SELLERS_PATH,
+            )
+        mock_alert.assert_called_once_with(
+            ml_product, 1500.0, seller="Protop", seller_status="caution"
+        )
+
     def test_amazon_captcha_does_not_stop_mercadolibre(self) -> None:
-        def fake_get_price(tienda: str, url: str, product: dict | None = None) -> float:
+        def fake_get_offer(tienda: str, url: str, product: dict | None = None) -> PriceResult:
             if tienda == "amazon":
                 raise CaptchaBlockedError("CAPTCHA detectado")
-            return 1550.0
+            return PriceResult(price=1550.0, seller="Bellaroma")
 
         sent_products: list[str] = []
 
-        def fake_alert(product: dict, current_price: float) -> bool:
+        def fake_alert(
+            product: dict,
+            current_price: float,
+            seller: str | None = None,
+            seller_status: str | None = None,
+        ) -> bool:
             sent_products.append(product["id"])
             return True
 
         with (
-            patch("main.get_price", side_effect=fake_get_price),
+            patch("main.get_offer", side_effect=fake_get_offer),
             patch("main.send_price_alert", side_effect=fake_alert),
         ):
             code = bot_main.run_check(
@@ -465,6 +593,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                 self.state_path,
                 test_mode=False,
                 delay_range=(0.0, 0.0),
+                trusted_sellers_path=TRUSTED_SELLERS_PATH,
             )
 
         self.assertEqual(code, 0)
@@ -479,7 +608,13 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
 
         stdout_buf = io.StringIO()
         with (
-            patch("main.get_price", side_effect=[2200.0, 1800.0]),
+            patch(
+                "main.get_offer",
+                side_effect=[
+                    PriceResult(price=2200.0, seller="Amazon México"),
+                    PriceResult(price=1800.0, seller="Arome México"),
+                ],
+            ),
             patch("main.send_test_message", return_value=True) as mock_test_msg,
             redirect_stdout(stdout_buf),
         ):
@@ -488,6 +623,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                 self.state_path,
                 test_mode=True,
                 delay_range=(0.0, 0.0),
+                trusted_sellers_path=TRUSTED_SELLERS_PATH,
             )
 
         self.assertEqual(code, 0)
@@ -495,6 +631,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
         output = stdout_buf.getvalue()
         self.assertIn("Dior Sauvage 100ml", output)
         self.assertIn("$2,200.00 MXN", output)
+        self.assertIn("Amazon México [confiable]", output)
         self.assertIn("Versace Eros 100ml", output)
         self.assertEqual(self.state_path.read_text(encoding="utf-8"), initial_state)
 

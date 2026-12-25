@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup, Tag
 from scrapers.base import (
     CaptchaBlockedError,
     PriceNotFoundError,
+    PriceResult,
     ScraperError,
     fetch_html,
     parse_price,
@@ -205,12 +206,64 @@ def extract_amazon_asin(url: str) -> str | None:
     return match.group(1).upper() if match else None
 
 
-def get_amazon_price_via_keepa(
+AMAZON_MX_SELLER_ID = "AVDBXBAVVSXLQ"
+
+SELLER_SELECTORS = (
+    "#sellerProfileTriggerId",
+    '[offer-display-feature-name="desktop-merchant-info"] .offer-display-feature-text-message',
+    "#merchantInfoFeature_feature_div .offer-display-feature-text-message",
+    "#tabular-buybox-truncate-1 .tabular-buybox-text",
+    "#merchant-info",
+)
+
+
+def _clean_amazon_seller(raw_text: str) -> str | None:
+    """Limpia prefijos comunes de buybox preservando 'Amazon México' / 'Amazon.com.mx'."""
+    text = re.sub(r"\s+", " ", raw_text).strip()
+    if not text:
+        return None
+
+    # Si dice explícitamente vendido y enviado por Amazon México, conservarlo claro.
+    if re.search(r"(?i)vendido.*por\s+amazon", text) or re.search(
+        r"(?i)ships from and sold by\s+amazon", text
+    ):
+        return "Amazon México"
+
+    match = re.search(
+        r"(?i)(?:vendido\s+y\s+enviado\s+por|vendido\s+por|sold\s+by)\s+([^.|;\n]+)",
+        text,
+    )
+    if match:
+        text = match.group(1).strip()
+
+    text = re.sub(r"(?i)\s+y\s+enviado\s+por\s+.*$", "", text)
+    text = re.sub(r"(?i)\s+fulfilled\s+by\s+.*$", "", text)
+    text = text.strip(" .,:;-")
+    return text or None
+
+
+def extract_amazon_seller(html: str) -> str | None:
+    """Extrae el nombre del vendedor del buybox de Amazon México."""
+    if is_amazon_captcha(html):
+        return None
+
+    soup = BeautifulSoup(html, "html.parser")
+    for selector in SELLER_SELECTORS:
+        el = soup.select_one(selector)
+        if not el:
+            continue
+        cleaned = _clean_amazon_seller(el.get_text(" ", strip=True))
+        if cleaned:
+            return cleaned
+    return None
+
+
+def _get_amazon_offer_via_keepa(
     asin: str,
     api_key: str,
     timeout: int = 15,
-) -> float:
-    """Obtiene el precio actual en Amazon México usando Keepa API (domain=11)."""
+) -> PriceResult:
+    """Obtiene precio y vendedor (si aplica) en Amazon México vía Keepa API (domain=11)."""
     params = {
         "key": api_key,
         "domain": KEEPA_DOMAIN_MX,
@@ -246,33 +299,49 @@ def get_amazon_price_via_keepa(
             f"Keepa no devolvió datos para el ASIN {asin} en Amazon México"
         )
 
-    stats = products[0].get("stats") or {}
+    product_data = products[0]
+    stats = product_data.get("stats") or {}
     current = stats.get("current") or []
+    buy_box_seller_id = str(product_data.get("buyBoxSellerId") or "").strip()
 
     # Prioridad: 18 = Buy Box, 0 = vendido por Amazon, 1 = nuevo (marketplace).
     for idx in (18, 0, 1):
         if idx < len(current):
             value = current[idx]
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-                return round(float(value) / 100.0, 2)
+                price = round(float(value) / 100.0, 2)
+                seller: str | None = None
+                if idx == 0 or (idx == 18 and buy_box_seller_id == AMAZON_MX_SELLER_ID):
+                    seller = "Amazon México"
+                return PriceResult(price=price, seller=seller)
 
     raise PriceNotFoundError(
         f"Producto {asin} agotado o sin precio activo en Amazon México (Keepa)"
     )
 
 
-def get_amazon_price(
+def get_amazon_price_via_keepa(
+    asin: str,
+    api_key: str,
+    timeout: int = 15,
+) -> float:
+    """Obtiene el precio actual en Amazon México usando Keepa API (domain=11)."""
+    return _get_amazon_offer_via_keepa(asin, api_key, timeout=timeout).price
+
+
+def get_amazon_offer(
     url: str,
     timeout: int = 15,
     asin: str | None = None,
-) -> float:
-    """Obtiene el precio en Amazon México vía Keepa API (si está configurada) o HTML."""
+) -> PriceResult:
+    """Obtiene precio y vendedor en Amazon México vía Keepa API (si está configurada) o HTML."""
     api_key = os.getenv("KEEPA_API_KEY", "").strip()
     if api_key:
         resolved_asin = (asin or extract_amazon_asin(url) or "").strip().upper()
         if resolved_asin:
             logger.info("Consultando Amazon México vía Keepa API (ASIN %s).", resolved_asin)
-            return get_amazon_price_via_keepa(resolved_asin, api_key, timeout=timeout)
+            # Delegar en get_amazon_price_via_keepa si se parchea en pruebas.
+            return _get_amazon_offer_via_keepa(resolved_asin, api_key, timeout=timeout)
 
     status_code, html = fetch_html(
         url,
@@ -294,4 +363,22 @@ def get_amazon_price(
     if status_code >= 400:
         raise ScraperError(f"Amazon respondió con HTTP {status_code}")
 
-    return extract_amazon_price(html)
+    return PriceResult(
+        price=extract_amazon_price(html),
+        seller=extract_amazon_seller(html),
+    )
+
+
+def get_amazon_price(
+    url: str,
+    timeout: int = 15,
+    asin: str | None = None,
+) -> float:
+    """Obtiene el precio en Amazon México vía Keepa API (si está configurada) o HTML."""
+    api_key = os.getenv("KEEPA_API_KEY", "").strip()
+    if api_key:
+        resolved_asin = (asin or extract_amazon_asin(url) or "").strip().upper()
+        if resolved_asin:
+            logger.info("Consultando Amazon México vía Keepa API (ASIN %s).", resolved_asin)
+            return get_amazon_price_via_keepa(resolved_asin, api_key, timeout=timeout)
+    return get_amazon_offer(url, timeout=timeout, asin=asin).price

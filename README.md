@@ -19,6 +19,8 @@ perfume-price-bot/
 │   └── test_bot.py            # Pruebas unitarias offline (sin red)
 ├── main.py                    # Orquestador, lógica anti-spam y CLI (--test)
 ├── notifier.py                # Envío de mensajes Markdown vía Telegram API
+├── sellers.py                 # Filtro de vendedores confiables anti-imitaciones
+├── trusted_sellers.json       # Lista Don Michi 5.0 (Amazon MX y Mercado Libre MX)
 ├── products.json              # Lista configurable de perfumes a monitorear
 ├── state.json                 # Memoria anti-spam (se versiona en git)
 ├── requirements.txt
@@ -51,7 +53,15 @@ Ejemplo:
 }
 ```
 
-## 2. Evitar bloqueos antibots con APIs oficiales (opcional)
+## 2. Filtro de vendedores confiables (`trusted_sellers.json`)
+
+Para evitar alertas de imitaciones en Amazon México y Mercado Libre México, el bot verifica el vendedor contra [trusted_sellers.json](trusted_sellers.json) (lista **Don Michi Ofertas 5.0**):
+
+- **`"solo_vendedores_confiables": true`** *(por defecto)*: solo envía alerta si el vendedor detectado está en la lista confiable de esa tienda. Si no coincide o no se pudo identificar, omite la alerta y lo registra en los logs sin modificar `state.json`.
+- **`"permitir_consideracion": false`** *(por defecto)*: los vendedores marcados *"A consideración personal"* (`Protop`, `Compra Increible`) se omiten salvo que pongas `true` en ese producto.
+- Las tiendas directas (`"tienda": "oficial"`) se consideran confiables automáticamente y muestran la etiqueta **Tienda directa ✅** en Telegram.
+
+## 3. Evitar bloqueos antibots con APIs oficiales (opcional)
 
 Amazon y Mercado Libre suelen bloquear scraping HTML desde servidores en la nube. Si configuras estas variables en `.env` (local) y en **GitHub Secrets**, el bot usará automáticamente sus APIs sin scraping:
 
