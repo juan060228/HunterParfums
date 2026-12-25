@@ -1,0 +1,16 @@
+[
+  {
+    "id": "dior-sauvage-edp-100ml-amazon",
+    "nombre": "Dior Sauvage Eau de Parfum 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B07D161S5Y",
+    "precio_objetivo": 2500.0
+  },
+  {
+    "id": "versace-eros-edp-100ml-ml",
+    "nombre": "Versace Eros Eau de Parfum 100ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/versace-eros-eau-de-parfum-100-ml-para-hombre/p/MLM16146778",
+    "precio_objetivo": 1700.0
+  }
+]

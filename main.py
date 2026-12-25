@@ -1,0 +1,355 @@
+"""Punto de entrada del bot de monitoreo de precios de perfumes."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import random
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from notifier import (
+    TelegramConfigError,
+    send_price_alert,
+    send_test_message,
+)
+from scrapers import (
+    CaptchaBlockedError,
+    PriceNotFoundError,
+    ScraperError,
+    get_price,
+)
+
+BASE_DIR = Path(__file__).resolve().parent
+DEFAULT_PRODUCTS_PATH = BASE_DIR / "products.json"
+DEFAULT_STATE_PATH = BASE_DIR / "state.json"
+
+REQUIRED_PRODUCT_KEYS = ("id", "nombre", "tienda", "url", "precio_objetivo")
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+def load_products(path: Path) -> list[dict[str, Any]]:
+    """Carga y valida la lista de productos desde products.json."""
+    if not path.exists():
+        raise FileNotFoundError(f"No se encontró el archivo de productos: {path}")
+
+    with path.open("r", encoding="utf-8") as file:
+        data = json.load(file)
+
+    if not isinstance(data, list):
+        raise ValueError("products.json debe contener una lista JSON de productos.")
+
+    valid_products: list[dict[str, Any]] = []
+    for index, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(f"El producto en la posición {index} no es un objeto JSON.")
+        missing = [key for key in REQUIRED_PRODUCT_KEYS if key not in item]
+        if missing:
+            raise ValueError(
+                f"El producto en la posición {index} no tiene los campos requeridos: "
+                f"{', '.join(missing)}"
+            )
+        valid_products.append(item)
+
+    return valid_products
+
+
+def load_state(path: Path) -> dict[str, dict[str, Any]]:
+    """Carga la memoria anti-spam desde state.json."""
+    if not path.exists():
+        return {}
+
+    raw = path.read_text(encoding="utf-8").strip()
+    if not raw:
+        return {}
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        logger.warning(
+            "state.json está corrupto (%s). Se reiniciará el estado en memoria.",
+            exc,
+        )
+        return {}
+
+    if not isinstance(data, dict):
+        logger.warning(
+            "state.json no contiene un objeto JSON válido. Se usará estado vacío."
+        )
+        return {}
+
+    return data
+
+
+def save_state(path: Path, state: dict[str, dict[str, Any]]) -> None:
+    """Guarda la memoria anti-spam en state.json con formato estable."""
+    path.write_text(
+        json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def evaluate_price_state(
+    product_id: str,
+    current_price: float,
+    target_price: float,
+    state: dict[str, dict[str, Any]],
+) -> tuple[bool, bool]:
+    """Evalúa las reglas anti-spam y retorna (should_notify, should_reset).
+
+    - Si current_price <= target_price:
+      - Notifica si es la primera vez o si bajó aún más respecto a la última alerta.
+    - Si current_price > target_price:
+      - Reinicia el estado del producto si existía, para volver a avisar si cae de nuevo.
+    """
+    entry = state.get(product_id)
+    last_notified = entry.get("last_notified_price") if isinstance(entry, dict) else None
+
+    if current_price <= target_price:
+        if last_notified is None or current_price < float(last_notified):
+            return True, False
+        return False, False
+
+    if product_id in state:
+        return False, True
+
+    return False, False
+
+
+def run_check(
+    products_path: Path,
+    state_path: Path,
+    test_mode: bool = False,
+    delay_range: tuple[float, float] = (1.0, 2.5),
+) -> int:
+    """Ejecuta el ciclo de revisión de precios para todos los productos configurados."""
+    products = load_products(products_path)
+    state = {} if test_mode else load_state(state_path)
+    state_changed = False
+    summary_lines: list[str] = []
+
+    logger.info(
+        "Iniciando revisión de %d producto(s)%s.",
+        len(products),
+        " [MODO PRUEBA]" if test_mode else "",
+    )
+
+    for index, product in enumerate(products):
+        if index > 0 and delay_range[1] > 0:
+            sleep_seconds = random.uniform(delay_range[0], delay_range[1])
+            time.sleep(sleep_seconds)
+
+        product_id = str(product["id"])
+        name = str(product["nombre"])
+        store = str(product["tienda"]).strip().lower()
+        url = str(product["url"])
+        target_price = float(product["precio_objetivo"])
+
+        logger.info("Consultando '%s' (%s)...", name, store)
+
+        try:
+            current_price = get_price(store, url)
+        except CaptchaBlockedError as exc:
+            detail = str(exc).rstrip(".")
+            logger.error(
+                "CAPTCHA o bloqueo detectado en %s para '%s' (%s): %s. "
+                "Continuando con el resto...",
+                store,
+                name,
+                product_id,
+                detail,
+            )
+            summary_lines.append(f"- {name} ({store}): BLOQUEADO / CAPTCHA")
+            continue
+        except PriceNotFoundError as exc:
+            detail = str(exc).rstrip(".")
+            logger.warning(
+                "No se pudo extraer el precio en %s para '%s' (%s): %s. "
+                "Continuando con el resto...",
+                store,
+                name,
+                product_id,
+                detail,
+            )
+            summary_lines.append(f"- {name} ({store}): Precio no encontrado")
+            continue
+        except (ScraperError, ValueError) as exc:
+            detail = str(exc).rstrip(".")
+            logger.error(
+                "Error al consultar %s para '%s' (%s): %s. Continuando con el resto...",
+                store,
+                name,
+                product_id,
+                detail,
+            )
+            summary_lines.append(f"- {name} ({store}): Error ({detail})")
+            continue
+        except Exception as exc:
+            logger.exception(
+                "Error inesperado al consultar '%s' (%s): %s. Continuando con el resto...",
+                name,
+                product_id,
+                exc,
+            )
+            summary_lines.append(f"- {name} ({store}): Error inesperado")
+            continue
+
+        status_label = "BAJO OBJETIVO" if current_price <= target_price else "sobre objetivo"
+        line = (
+            f"- {name} ({store}): ${current_price:,.2f} MXN "
+            f"(objetivo: ${target_price:,.2f} MXN) [{status_label}]"
+        )
+        summary_lines.append(line)
+        logger.info(
+            "Precio obtenido para '%s': $%.2f MXN (objetivo: $%.2f MXN).",
+            name,
+            current_price,
+            target_price,
+        )
+
+        if test_mode:
+            continue
+
+        should_notify, should_reset = evaluate_price_state(
+            product_id=product_id,
+            current_price=current_price,
+            target_price=target_price,
+            state=state,
+        )
+
+        if should_notify:
+            logger.info(
+                "Condición de alerta cumplida para '%s'. Enviando notificación a Telegram...",
+                name,
+            )
+            try:
+                sent = send_price_alert(product, current_price)
+            except TelegramConfigError as exc:
+                logger.error("Configuración de Telegram incompleta: %s", exc)
+                continue
+
+            if sent:
+                state[product_id] = {
+                    "last_notified_price": current_price,
+                    "last_notified_at": datetime.now(timezone.utc).isoformat(),
+                }
+                state_changed = True
+                logger.info(
+                    "Alerta enviada y estado actualizado para '%s' ($%.2f MXN).",
+                    name,
+                    current_price,
+                )
+            else:
+                logger.warning(
+                    "No se pudo enviar la alerta para '%s'; no se actualizará state.json "
+                    "para reintentar en la próxima ejecución.",
+                    name,
+                )
+        elif should_reset:
+            del state[product_id]
+            state_changed = True
+            logger.info(
+                "El precio de '%s' subió por encima del objetivo ($%.2f > $%.2f). "
+                "Estado anti-spam reiniciado.",
+                name,
+                current_price,
+                target_price,
+            )
+        else:
+            if current_price <= target_price:
+                last_price = state.get(product_id, {}).get("last_notified_price")
+                logger.info(
+                    "Anti-spam: '%s' ya fue notificado a $%.2f MXN (actual: $%.2f MXN).",
+                    name,
+                    float(last_price),
+                    current_price,
+                )
+
+    if test_mode:
+        print("\n=== Resultados del modo prueba ===")
+        for line in summary_lines:
+            print(line)
+        print("==================================\n")
+
+        try:
+            sent = send_test_message(summary_lines)
+        except TelegramConfigError as exc:
+            logger.error(
+                "%s\nCrea un archivo .env basado en .env.example con TELEGRAM_TOKEN "
+                "y TELEGRAM_CHAT_ID para probar Telegram.",
+                exc,
+            )
+            return 1
+
+        if sent:
+            logger.info("Mensaje de prueba enviado correctamente a Telegram.")
+            return 0
+
+        logger.error("Falló el envío del mensaje de prueba a Telegram.")
+        return 1
+
+    if state_changed:
+        save_state(state_path, state)
+        logger.info("state.json actualizado correctamente.")
+    else:
+        logger.info("Sin cambios en state.json.")
+
+    return 0
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Define y procesa los argumentos de línea de comandos."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Bot de Telegram para monitorear caídas de precio de perfumes "
+            "en Amazon México y Mercado Libre México."
+        )
+    )
+    parser.add_argument(
+        "--test",
+        action="store_true",
+        help=(
+            "Imprime los precios actuales en consola, no modifica state.json "
+            "y envía un mensaje de prueba a Telegram."
+        ),
+    )
+    parser.add_argument(
+        "--products",
+        type=Path,
+        default=DEFAULT_PRODUCTS_PATH,
+        help="Ruta al archivo JSON de productos (por defecto: products.json).",
+    )
+    parser.add_argument(
+        "--state",
+        type=Path,
+        default=DEFAULT_STATE_PATH,
+        help="Ruta al archivo de estado anti-spam (por defecto: state.json).",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Función principal CLI."""
+    args = parse_args(argv)
+    try:
+        return run_check(
+            products_path=args.products,
+            state_path=args.state,
+            test_mode=args.test,
+        )
+    except Exception as exc:
+        logger.error("Error fatal: %s", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,22 @@
+# Variables de entorno locales (nunca subir credenciales)
+.env
+
+# Entornos virtuales
+.venv/
+venv/
+
+# Caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Editor / Sistema operativo
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+
+# NOTA: state.json NO se ignora intencionalmente para que GitHub Actions
+# pueda guardar y confirmar la memoria anti-spam entre ejecuciones.
