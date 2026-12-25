@@ -1,6 +1,6 @@
 # Bot de Telegram — Monitor de Precios de Perfumes (MX)
 
-Bot ligero en Python que revisa periódicamente precios de perfumes en **Amazon México** y **Mercado Libre México**, y envía alertas por Telegram cuando bajan de tu precio objetivo. Está diseñado para ejecutarse gratis cada hora en **GitHub Actions** sin necesidad de un servidor 24/7.
+Bot ligero en Python que revisa periódicamente precios de perfumes en **Amazon México**, **Mercado Libre México** y **tiendas oficiales / perfumerías web confiables**, y envía alertas por Telegram cuando bajan de tu precio objetivo. Está diseñado para ejecutarse gratis cada hora en **GitHub Actions** sin necesidad de un servidor 24/7.
 
 ## Estructura del proyecto
 
@@ -12,8 +12,9 @@ perfume-price-bot/
 ├── scrapers/
 │   ├── __init__.py            # Despacho unificado get_price()
 │   ├── base.py                # Encabezados de navegador, fetch y parse_price()
-│   ├── amazon.py              # Scraper de Amazon México + detección de CAPTCHA
-│   └── mercadolibre.py        # Scraper de Mercado Libre México
+│   ├── amazon.py              # Amazon MX (Keepa API opcional + fallback HTML/CAPTCHA)
+│   ├── mercadolibre.py        # Mercado Libre MX (API OAuth opcional + fallback HTML)
+│   └── official.py            # Tiendas oficiales (Shopify JSON, JSON-LD, meta, CSS)
 ├── tests/
 │   └── test_bot.py            # Pruebas unitarias offline (sin red)
 ├── main.py                    # Orquestador, lógica anti-spam y CLI (--test)
@@ -27,21 +28,40 @@ perfume-price-bot/
 
 ## 1. Configurar productos (`products.json`)
 
-Edita `products.json` con los perfumes que quieres monitorear. Cada elemento debe incluir:
+Edita `products.json` con los perfumes que quieres monitorear. Campos obligatorios: `id`, `nombre`, `tienda`, `url` y `precio_objetivo`.
+
+Valores válidos para `tienda`:
+- `"amazon"`: Amazon México (acepta campo opcional `"asin"`).
+- `"mercadolibre"`: Mercado Libre México (acepta campo opcional `"item_id"`).
+- `"oficial"` o `"web"`: tiendas oficiales o perfumerías en línea (ej. Shopify, Schema.org JSON-LD, OpenGraph). Acepta campos opcionales:
+  - `"tienda_nombre"`: nombre legible para la alerta de Telegram (si se omite, se usa el dominio).
+  - `"variant"`: texto para elegir una variante específica en tiendas Shopify (ej. `"100 ml"`).
+  - `"selector"`: selector CSS personalizado si el sitio no usa JSON-LD ni Shopify.
+
+Ejemplo:
 
 ```json
 {
-  "id": "identificador-unico",
-  "nombre": "Nombre del Perfume 100ml",
-  "tienda": "amazon",
-  "url": "https://www.amazon.com.mx/dp/XXXXXXXXXX",
-  "precio_objetivo": 2500.0
+  "id": "ysl-y-edp-100ml-oficial",
+  "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml",
+  "tienda": "oficial",
+  "tienda_nombre": "Perfumes de Marca MX",
+  "url": "https://perfumesdemarca.com.mx/products/y-eau-de-parfum-de-yves-saint-laurent-100-ml-edp-para-caballero",
+  "precio_objetivo": 3000.0
 }
 ```
 
-Valores válidos para `tienda`: `"amazon"` o `"mercadolibre"`.
+## 2. Evitar bloqueos antibots con APIs oficiales (opcional)
 
-## 2. Obtener credenciales de Telegram
+Amazon y Mercado Libre suelen bloquear scraping HTML desde servidores en la nube. Si configuras estas variables en `.env` (local) y en **GitHub Secrets**, el bot usará automáticamente sus APIs sin scraping:
+
+- **Amazon México (Keepa API):**
+  - `KEEPA_API_KEY`: consulta el precio en `amazon.com.mx` (`domain=11`) usando el ASIN de la URL (Buy Box → Amazon → Nuevo).
+- **Mercado Libre México (API oficial OAuth):**
+  - `MELI_ACCESS_TOKEN`: token directo para `api.mercadolibre.com`.
+  - Opcionalmente agrega `MELI_CLIENT_ID`, `MELI_CLIENT_SECRET` y `MELI_REFRESH_TOKEN` para que el bot renueve automáticamente el `access_token` cuando expire (`HTTP 401`).
+
+## 3. Obtener credenciales de Telegram
 
 1. **Crear el bot y obtener `TELEGRAM_TOKEN`:**
    - Abre Telegram y busca `@BotFather`.
@@ -51,7 +71,7 @@ Valores válidos para `tienda`: `"amazon"` o `"mercadolibre"`.
    - Abre en el navegador: `https://api.telegram.org/bot<TU_TOKEN>/getUpdates`
    - Copia el valor numérico de `message.chat.id`.
 
-## 3. Instalación y prueba local
+## 4. Instalación y prueba local
 
 ### Windows (PowerShell)
 
@@ -71,13 +91,6 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edita `.env` con tus credenciales reales:
-
-```env
-TELEGRAM_TOKEN=123456789:ABCdef...
-TELEGRAM_CHAT_ID=987654321
-```
-
 ### Ejecutar pruebas
 
 ```bash
@@ -91,14 +104,15 @@ python main.py
 python -m unittest discover -s tests -v
 ```
 
-## 4. Desplegar en GitHub Actions
+## 5. Desplegar en GitHub Actions
 
 1. Sube este proyecto a un repositorio de GitHub (público o privado).
 2. Ve a **Settings → Secrets and variables → Actions → New repository secret**.
-3. Crea los siguientes dos secrets:
+3. Crea los secrets obligatorios:
    - `TELEGRAM_TOKEN`
    - `TELEGRAM_CHAT_ID`
-4. Asegúrate de que en **Settings → Actions → General → Workflow permissions** esté habilitado **Read and write permissions** (necesario para hacer commit automático de `state.json`).
-5. Ve a la pestaña **Actions**, selecciona **Monitorear precios de perfumes** y pulsa **Run workflow** para validar la primera ejecución manual.
+   - *(Opcionales)* `KEEPA_API_KEY`, `MELI_ACCESS_TOKEN`, `MELI_CLIENT_ID`, `MELI_CLIENT_SECRET`, `MELI_REFRESH_TOKEN`
+4. Asegúrate de que en **Settings → Actions → General → Workflow permissions** esté habilitado **Read and write permissions**.
+5. Ve a la pestaña **Actions**, selecciona **Monitorear precios de perfumes** y pulsa **Run workflow**.
 
 El workflow se ejecutará automáticamente cada hora (`0 * * * *`) y solo hará commit cuando `state.json` cambie.

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
 from typing import Any
 
+import requests
 from bs4 import BeautifulSoup, Tag
 
 from scrapers.base import (
@@ -15,6 +18,12 @@ from scrapers.base import (
     fetch_html,
     parse_price,
 )
+
+logger = logging.getLogger(__name__)
+
+KEEPA_PRODUCT_ENDPOINT = "https://api.keepa.com/product"
+KEEPA_DOMAIN_MX = 11  # amazon.com.mx
+ASIN_PATTERN = re.compile(r"/(?:dp|gp/product|gp/aw/d)/([A-Z0-9]{10})(?:[/?#]|$)", re.I)
 
 CAPTCHA_MARKERS = (
     "errors/validatecaptcha",
@@ -190,8 +199,81 @@ def extract_amazon_price(html: str) -> float:
     )
 
 
-def get_amazon_price(url: str, timeout: int = 15) -> float:
-    """Descarga una página de Amazon México y retorna el precio actual en MXN."""
+def extract_amazon_asin(url: str) -> str | None:
+    """Extrae el ASIN de 10 caracteres desde una URL de Amazon."""
+    match = ASIN_PATTERN.search(url)
+    return match.group(1).upper() if match else None
+
+
+def get_amazon_price_via_keepa(
+    asin: str,
+    api_key: str,
+    timeout: int = 15,
+) -> float:
+    """Obtiene el precio actual en Amazon México usando Keepa API (domain=11)."""
+    params = {
+        "key": api_key,
+        "domain": KEEPA_DOMAIN_MX,
+        "asin": asin,
+        "stats": 1,
+    }
+    try:
+        response = requests.get(KEEPA_PRODUCT_ENDPOINT, params=params, timeout=timeout)
+    except requests.Timeout as exc:
+        raise ScraperError(
+            f"Tiempo de espera agotado ({timeout}s) al consultar Keepa API para {asin}"
+        ) from exc
+    except requests.RequestException as exc:
+        raise ScraperError(f"Error de red al consultar Keepa API para {asin}: {exc}") from exc
+
+    if response.status_code >= 400:
+        raise ScraperError(f"Keepa API respondió con HTTP {response.status_code}")
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise ScraperError("Respuesta inválida (no JSON) de Keepa API") from exc
+
+    if data.get("error"):
+        error_msg = data["error"]
+        if isinstance(error_msg, dict):
+            error_msg = error_msg.get("message") or str(error_msg)
+        raise ScraperError(f"Error de Keepa API: {error_msg}")
+
+    products = data.get("products")
+    if not isinstance(products, list) or not products:
+        raise PriceNotFoundError(
+            f"Keepa no devolvió datos para el ASIN {asin} en Amazon México"
+        )
+
+    stats = products[0].get("stats") or {}
+    current = stats.get("current") or []
+
+    # Prioridad: 18 = Buy Box, 0 = vendido por Amazon, 1 = nuevo (marketplace).
+    for idx in (18, 0, 1):
+        if idx < len(current):
+            value = current[idx]
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+                return round(float(value) / 100.0, 2)
+
+    raise PriceNotFoundError(
+        f"Producto {asin} agotado o sin precio activo en Amazon México (Keepa)"
+    )
+
+
+def get_amazon_price(
+    url: str,
+    timeout: int = 15,
+    asin: str | None = None,
+) -> float:
+    """Obtiene el precio en Amazon México vía Keepa API (si está configurada) o HTML."""
+    api_key = os.getenv("KEEPA_API_KEY", "").strip()
+    if api_key:
+        resolved_asin = (asin or extract_amazon_asin(url) or "").strip().upper()
+        if resolved_asin:
+            logger.info("Consultando Amazon México vía Keepa API (ASIN %s).", resolved_asin)
+            return get_amazon_price_via_keepa(resolved_asin, api_key, timeout=timeout)
+
     status_code, html = fetch_html(
         url,
         timeout=timeout,

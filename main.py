@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
+
 from notifier import (
     TelegramConfigError,
     send_price_alert,
@@ -132,6 +134,9 @@ def run_check(
     delay_range: tuple[float, float] = (1.0, 2.5),
 ) -> int:
     """Ejecuta el ciclo de revisión de precios para todos los productos configurados."""
+    # Cargar variables opcionales de APIs (KEEPA_API_KEY, MELI_*) desde .env local.
+    load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
+
     products = load_products(products_path)
     state = {} if test_mode else load_state(state_path)
     state_changed = False
@@ -157,7 +162,7 @@ def run_check(
         logger.info("Consultando '%s' (%s)...", name, store)
 
         try:
-            current_price = get_price(store, url)
+            current_price = get_price(store, url, product=product)
         except CaptchaBlockedError as exc:
             detail = str(exc).rstrip(".")
             logger.error(

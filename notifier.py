@@ -6,6 +6,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 from dotenv import load_dotenv
@@ -60,11 +61,24 @@ def _sanitize_markdown_url(url: str) -> str:
     return url.replace(")", "%29")
 
 
+def _resolve_store_label(product: dict[str, Any]) -> str:
+    """Determina la etiqueta legible de la tienda para el mensaje de Telegram."""
+    custom_name = str(product.get("tienda_nombre") or "").strip()
+    if custom_name:
+        return custom_name
+
+    store_key = str(product["tienda"]).strip().lower()
+    if store_key in ("oficial", "web"):
+        host = urlsplit(str(product["url"])).netloc.removeprefix("www.")
+        return host or "Tienda oficial"
+
+    return STORE_LABELS.get(store_key, str(product["tienda"]))
+
+
 def format_price_alert(product: dict[str, Any], current_price: float) -> str:
     """Construye el mensaje Markdown de alerta de caída de precio."""
     name = escape_markdown(str(product["nombre"]))
-    store_key = str(product["tienda"]).strip().lower()
-    store_label = escape_markdown(STORE_LABELS.get(store_key, str(product["tienda"])))
+    store_label = escape_markdown(_resolve_store_label(product))
     target_price = float(product["precio_objetivo"])
     url = _sanitize_markdown_url(str(product["url"]))
 

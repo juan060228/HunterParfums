@@ -1,16 +1,25 @@
 [
   {
-    "id": "dior-sauvage-edp-100ml-amazon",
-    "nombre": "Dior Sauvage Eau de Parfum 100ml",
+    "id": "mancera-french-riviera-120ml-amazon",
+    "nombre": "Mancera French Riviera Eau de Parfum 120ml",
     "tienda": "amazon",
-    "url": "https://www.amazon.com.mx/dp/B07D161S5Y",
+    "url": "https://www.amazon.com.mx/dp/B0BW9CQ292",
     "precio_objetivo": 2500.0
   },
   {
-    "id": "versace-eros-edp-100ml-ml",
-    "nombre": "Versace Eros Eau de Parfum 100ml",
-    "tienda": "mercadolibre",
-    "url": "https://www.mercadolibre.com.mx/versace-eros-eau-de-parfum-100-ml-para-hombre/p/MLM16146778",
-    "precio_objetivo": 1700.0
+    "id": "mancera-french-riviera-120ml-oficial",
+    "nombre": "Mancera French Riviera Eau de Parfum 120ml",
+    "tienda": "oficial",
+    "tienda_nombre": "Perfumes de Marca MX",
+    "url": "https://perfumesdemarca.com.mx/products/french-riviera-de-mancera-edp-120-ml-unisex",
+    "precio_objetivo": 2200.0
+  },
+  {
+    "id": "ysl-y-edp-100ml-oficial",
+    "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml",
+    "tienda": "oficial",
+    "tienda_nombre": "Perfumes de Marca MX",
+    "url": "https://perfumesdemarca.com.mx/products/y-eau-de-parfum-de-yves-saint-laurent-100-ml-edp-para-caballero",
+    "precio_objetivo": 3000.0
   }
 ]

@@ -1,25 +1,40 @@
-"""Pruebas unitarias offline para scrapers, notificador y lógica anti-spam."""
+"""Pruebas unitarias offline para scrapers, APIs oficiales, notificador y anti-spam."""
 
 from __future__ import annotations
 
 import io
 import json
+import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import main as bot_main
 from notifier import format_price_alert
-from scrapers.amazon import extract_amazon_price, get_amazon_price
+from scrapers.amazon import (
+    extract_amazon_asin,
+    extract_amazon_price,
+    get_amazon_price,
+    get_amazon_price_via_keepa,
+)
 from scrapers.base import (
     CaptchaBlockedError,
     PriceNotFoundError,
     ScraperError,
     parse_price,
 )
-from scrapers.mercadolibre import extract_mercadolibre_price
+from scrapers.mercadolibre import (
+    extract_mercadolibre_id,
+    extract_mercadolibre_price,
+    get_mercadolibre_price,
+    get_mercadolibre_price_via_api,
+)
+from scrapers.official import (
+    extract_official_price,
+    get_official_price,
+)
 
 
 class TestParsePrice(unittest.TestCase):
@@ -99,11 +114,59 @@ class TestAmazonScraper(unittest.TestCase):
 
     def test_http_404_raises_scraper_error_not_captcha(self) -> None:
         html = "<html><body>api-services-support@amazon.com</body></html>"
-        with patch("scrapers.amazon.fetch_html", return_value=(404, html)):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("scrapers.amazon.fetch_html", return_value=(404, html)),
+        ):
             with self.assertRaises(ScraperError) as ctx:
                 get_amazon_price("https://www.amazon.com.mx/dp/B07D161S5Y")
         self.assertNotIsInstance(ctx.exception, CaptchaBlockedError)
         self.assertIn("404", str(ctx.exception))
+
+    def test_extract_amazon_asin(self) -> None:
+        self.assertEqual(
+            extract_amazon_asin("https://www.amazon.com.mx/MANCERA-French-Riviera/dp/b0bw9cq292/ref=sr_1_5"),
+            "B0BW9CQ292",
+        )
+        self.assertEqual(
+            extract_amazon_asin("https://www.amazon.com.mx/gp/product/B012345678?th=1"),
+            "B012345678",
+        )
+        self.assertIsNone(extract_amazon_asin("https://www.amazon.com.mx/s?k=perfume"))
+
+    def test_keepa_buybox_and_fallback_and_out_of_stock(self) -> None:
+        mock_resp = Mock(status_code=200)
+        # Index 18 (Buy Box) has priority over index 0 (Amazon).
+        current = [-1] * 20
+        current[0] = 289900
+        current[18] = 249950
+        mock_resp.json.return_value = {"products": [{"stats": {"current": current}}]}
+        with patch("scrapers.amazon.requests.get", return_value=mock_resp):
+            self.assertEqual(get_amazon_price_via_keepa("B0BW9CQ292", "fake-key"), 2499.5)
+
+        # Fallback to index 0 (Amazon) when Buy Box is -1.
+        current_amazon_only = [-1] * 20
+        current_amazon_only[0] = 265000
+        mock_resp.json.return_value = {
+            "products": [{"stats": {"current": current_amazon_only}}]
+        }
+        with patch("scrapers.amazon.requests.get", return_value=mock_resp):
+            self.assertEqual(get_amazon_price_via_keepa("B0BW9CQ292", "fake-key"), 2650.0)
+
+        # Out of stock (-1 everywhere) raises PriceNotFoundError.
+        mock_resp.json.return_value = {"products": [{"stats": {"current": [-1] * 20}}]}
+        with patch("scrapers.amazon.requests.get", return_value=mock_resp):
+            with self.assertRaises(PriceNotFoundError):
+                get_amazon_price_via_keepa("B0BW9CQ292", "fake-key")
+
+    def test_amazon_auto_dispatches_to_keepa_when_key_present(self) -> None:
+        with (
+            patch.dict(os.environ, {"KEEPA_API_KEY": "test-key"}, clear=False),
+            patch("scrapers.amazon.get_amazon_price_via_keepa", return_value=2399.0) as mock_keepa,
+        ):
+            price = get_amazon_price("https://www.amazon.com.mx/dp/B0BW9CQ292")
+        self.assertEqual(price, 2399.0)
+        mock_keepa.assert_called_once_with("B0BW9CQ292", "test-key", timeout=15)
 
 
 class TestMercadoLibreScraper(unittest.TestCase):
@@ -152,6 +215,115 @@ class TestMercadoLibreScraper(unittest.TestCase):
         with self.assertRaises(PriceNotFoundError):
             extract_mercadolibre_price(html)
 
+    def test_extract_mercadolibre_id(self) -> None:
+        self.assertEqual(
+            extract_mercadolibre_id("https://www.mercadolibre.com.mx/perfume/p/MLM16146778"),
+            ("product", "MLM16146778"),
+        )
+        self.assertEqual(
+            extract_mercadolibre_id("https://articulo.mercadolibre.com.mx/MLM-1234567890-perfume"),
+            ("item", "MLM1234567890"),
+        )
+        self.assertEqual(
+            extract_mercadolibre_id("https://www.mercadolibre.com.mx/"),
+            (None, None),
+        )
+
+    def test_api_item_and_product(self) -> None:
+        item_resp = Mock(status_code=200)
+        item_resp.json.return_value = {"id": "MLM123", "price": 1799.5}
+        with patch("scrapers.mercadolibre.requests.get", return_value=item_resp):
+            self.assertEqual(get_mercadolibre_price_via_api("item", "MLM123", "tok"), 1799.5)
+
+        prod_resp = Mock(status_code=200)
+        prod_resp.json.return_value = {"buy_box_winner": {"price": 1650}}
+        with patch("scrapers.mercadolibre.requests.get", return_value=prod_resp):
+            self.assertEqual(
+                get_mercadolibre_price_via_api("product", "MLM16146778", "tok"),
+                1650.0,
+            )
+
+    def test_api_refreshes_token_once_on_401(self) -> None:
+        unauth_resp = Mock(status_code=401)
+        ok_resp = Mock(status_code=200)
+        ok_resp.json.return_value = {"buy_box_winner": {"price": 1520.0}}
+        env = {
+            "MELI_ACCESS_TOKEN": "expired-token",
+            "MELI_CLIENT_ID": "cid",
+            "MELI_CLIENT_SECRET": "csecret",
+            "MELI_REFRESH_TOKEN": "rtoken",
+        }
+        with (
+            patch.dict(os.environ, env, clear=False),
+            patch("scrapers.mercadolibre.requests.get", side_effect=[unauth_resp, ok_resp]),
+            patch(
+                "scrapers.mercadolibre.refresh_mercadolibre_token",
+                return_value="fresh-token",
+            ) as mock_refresh,
+        ):
+            price = get_mercadolibre_price("https://www.mercadolibre.com.mx/x/p/MLM16146778")
+        self.assertEqual(price, 1520.0)
+        mock_refresh.assert_called_once()
+
+
+class TestOfficialScraper(unittest.TestCase):
+    def test_shopify_json_default_and_variant(self) -> None:
+        mock_resp = Mock(status_code=200)
+        mock_resp.json.return_value = {
+            "product": {
+                "title": "Y EDP",
+                "variants": [
+                    {"title": "60 ml", "price": "2499.00", "available": False},
+                    {"title": "100 ml", "price": "3399.00", "available": True},
+                    {"title": "200 ml", "price": "4599.00", "available": True},
+                ],
+            }
+        }
+        url = "https://perfumesdemarca.com.mx/products/y-eau-de-parfum"
+        with patch("scrapers.official.requests.get", return_value=mock_resp):
+            self.assertEqual(get_official_price(url), 3399.0)
+            self.assertEqual(get_official_price(url, variant="200 ml"), 4599.0)
+
+    def test_json_ld_graph(self) -> None:
+        html = """
+        <html><head>
+          <script type="application/ld+json">
+            {"@context":"https://schema.org","@graph":[
+              {"@type":"WebPage","name":"Tienda"},
+              {"@type":"Product","name":"French Riviera","offers":{"price":"2399.00"}}
+            ]}
+          </script>
+        </head><body></body></html>
+        """
+        self.assertEqual(extract_official_price(html), 2399.0)
+
+    def test_opengraph_meta_price(self) -> None:
+        html = """
+        <html><head>
+          <meta property="product:price:amount" content="3199.50" />
+        </head><body></body></html>
+        """
+        self.assertEqual(extract_official_price(html), 3199.5)
+
+    def test_custom_selector_and_strikethrough_exclusion(self) -> None:
+        html = """
+        <html><body>
+          <del class="product-price">$4,500.00</del>
+          <span class="product-price">$3,250.00</span>
+          <div class="mi-precio-especial">$2,999.00</div>
+        </body></html>
+        """
+        self.assertEqual(extract_official_price(html), 3250.0)
+        self.assertEqual(extract_official_price(html, selector=".mi-precio-especial"), 2999.0)
+
+    def test_http_403_raises_captcha_blocked(self) -> None:
+        with (
+            patch("scrapers.official._try_shopify_json", return_value=None),
+            patch("scrapers.official.fetch_html", return_value=(403, "Forbidden")),
+        ):
+            with self.assertRaises(CaptchaBlockedError):
+                get_official_price("https://www.yslbeauty.com.mx/fragancia/y-edp.html")
+
 
 class TestNotifier(unittest.TestCase):
     def test_format_price_alert_contains_fields_and_escapes_markdown(self) -> None:
@@ -169,6 +341,26 @@ class TestNotifier(unittest.TestCase):
         self.assertIn("$2,000.00 MXN", msg)
         self.assertIn("25.0%", msg)
         self.assertIn("[Ver producto en la tienda](https://www.amazon.com.mx/dp/B000000001)", msg)
+
+    def test_format_price_alert_official_store_labels(self) -> None:
+        with_name = {
+            "id": "p2",
+            "nombre": "YSL Y EDP",
+            "tienda": "oficial",
+            "tienda_nombre": "Perfumes de Marca MX",
+            "url": "https://perfumesdemarca.com.mx/products/y-edp",
+            "precio_objetivo": 3500.0,
+        }
+        self.assertIn("Perfumes de Marca MX", format_price_alert(with_name, 3399.0))
+
+        without_name = {
+            "id": "p3",
+            "nombre": "YSL Y EDP",
+            "tienda": "oficial",
+            "url": "https://www.perfumesdemarca.com.mx/products/y-edp",
+            "precio_objetivo": 3500.0,
+        }
+        self.assertIn("perfumesdemarca.com.mx", format_price_alert(without_name, 3399.0))
 
 
 class TestAntiSpamAndRunCheck(unittest.TestCase):
@@ -253,7 +445,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
         self.assertEqual(state["perfume-amazon"]["last_notified_price"], 2490.0)
 
     def test_amazon_captcha_does_not_stop_mercadolibre(self) -> None:
-        def fake_get_price(tienda: str, url: str) -> float:
+        def fake_get_price(tienda: str, url: str, product: dict | None = None) -> float:
             if tienda == "amazon":
                 raise CaptchaBlockedError("CAPTCHA detectado")
             return 1550.0

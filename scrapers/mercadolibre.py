@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import re
 from typing import Any
 
+import requests
 from bs4 import BeautifulSoup, Tag
 
 from scrapers.base import (
@@ -15,6 +18,16 @@ from scrapers.base import (
     fetch_html,
     parse_price,
 )
+
+logger = logging.getLogger(__name__)
+
+MELI_API_BASE = "https://api.mercadolibre.com"
+MELI_PRODUCT_PATTERN = re.compile(r"/p/(MLM\d+)", re.I)
+MELI_ITEM_PATTERN = re.compile(r"(MLM-?\d+)", re.I)
+
+
+class _MeliUnauthorizedError(ScraperError):
+    """Error interno para detectar token OAuth vencido (HTTP 401)."""
 
 MAIN_PRICE_CONTAINERS = (
     ".ui-pdp-price__second-line",
@@ -172,8 +185,171 @@ def extract_mercadolibre_price(html: str) -> float:
     )
 
 
-def get_mercadolibre_price(url: str, timeout: int = 15) -> float:
-    """Descarga una página de Mercado Libre México y retorna el precio actual en MXN."""
+def extract_mercadolibre_id(url: str) -> tuple[str | None, str | None]:
+    """Extrae el tipo ('product' o 'item') e ID MLM desde una URL de Mercado Libre."""
+    product_match = MELI_PRODUCT_PATTERN.search(url)
+    if product_match:
+        return "product", product_match.group(1).upper()
+
+    item_match = MELI_ITEM_PATTERN.search(url)
+    if item_match:
+        return "item", item_match.group(1).replace("-", "").upper()
+
+    return None, None
+
+
+def refresh_mercadolibre_token(
+    client_id: str,
+    client_secret: str,
+    refresh_token: str,
+    timeout: int = 15,
+) -> str:
+    """Solicita un nuevo access_token usando el refresh_token de Mercado Libre OAuth."""
+    payload = {
+        "grant_type": "refresh_token",
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "refresh_token": refresh_token,
+    }
+    try:
+        response = requests.post(
+            f"{MELI_API_BASE}/oauth/token",
+            data=payload,
+            headers={"Accept": "application/json"},
+            timeout=timeout,
+        )
+    except requests.Timeout as exc:
+        raise ScraperError(
+            f"Tiempo de espera agotado ({timeout}s) al refrescar token de Mercado Libre"
+        ) from exc
+    except requests.RequestException as exc:
+        raise ScraperError(
+            f"Error de red al refrescar token de Mercado Libre: {exc}"
+        ) from exc
+
+    if response.status_code != 200:
+        raise ScraperError(
+            f"No se pudo refrescar el token de Mercado Libre (HTTP {response.status_code})"
+        )
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise ScraperError(
+            "Respuesta inválida (no JSON) al refrescar token de Mercado Libre"
+        ) from exc
+
+    new_token = str(data.get("access_token", "")).strip()
+    if not new_token:
+        raise ScraperError("Mercado Libre OAuth no devolvió access_token")
+
+    return new_token
+
+
+def _meli_api_get(path: str, access_token: str, timeout: int = 15) -> Any:
+    """Realiza una consulta GET autenticada a api.mercadolibre.com."""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/json",
+    }
+    try:
+        response = requests.get(f"{MELI_API_BASE}{path}", headers=headers, timeout=timeout)
+    except requests.Timeout as exc:
+        raise ScraperError(
+            f"Tiempo de espera agotado ({timeout}s) al consultar Mercado Libre API"
+        ) from exc
+    except requests.RequestException as exc:
+        raise ScraperError(f"Error de red al consultar Mercado Libre API: {exc}") from exc
+
+    if response.status_code == 401:
+        raise _MeliUnauthorizedError("Token de Mercado Libre inválido o vencido (HTTP 401)")
+
+    if response.status_code >= 400:
+        raise ScraperError(f"Mercado Libre API respondió con HTTP {response.status_code}")
+
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise ScraperError("Respuesta inválida (no JSON) de Mercado Libre API") from exc
+
+
+def get_mercadolibre_price_via_api(
+    kind: str,
+    ml_id: str,
+    access_token: str,
+    timeout: int = 15,
+) -> float:
+    """Obtiene el precio en MXN desde la API oficial de Mercado Libre."""
+    if kind == "item":
+        data = _meli_api_get(f"/items/{ml_id}", access_token, timeout=timeout)
+        price = parse_price(data.get("price") if isinstance(data, dict) else None)
+        if price is not None:
+            return price
+        raise PriceNotFoundError(f"La API de Mercado Libre no devolvió precio para {ml_id}")
+
+    # Catálogo (/products/{ml_id})
+    product_data = _meli_api_get(f"/products/{ml_id}", access_token, timeout=timeout)
+    if isinstance(product_data, dict):
+        winner = product_data.get("buy_box_winner")
+        if isinstance(winner, dict):
+            price = parse_price(winner.get("price"))
+            if price is not None:
+                return price
+
+    items_data = _meli_api_get(f"/products/{ml_id}/items", access_token, timeout=timeout)
+    results = items_data.get("results") if isinstance(items_data, dict) else None
+    valid_prices: list[float] = []
+    if isinstance(results, list):
+        for entry in results:
+            if isinstance(entry, dict):
+                price = parse_price(entry.get("price"))
+                if price is not None:
+                    valid_prices.append(price)
+
+    if valid_prices:
+        return min(valid_prices)
+
+    raise PriceNotFoundError(
+        f"Producto {ml_id} sin ofertas activas en la API de Mercado Libre"
+    )
+
+
+def get_mercadolibre_price(
+    url: str,
+    timeout: int = 15,
+    item_id: str | None = None,
+) -> float:
+    """Obtiene el precio en Mercado Libre México vía API OAuth (si hay credenciales) o HTML."""
+    access_token = os.getenv("MELI_ACCESS_TOKEN", "").strip()
+    client_id = os.getenv("MELI_CLIENT_ID", "").strip()
+    client_secret = os.getenv("MELI_CLIENT_SECRET", "").strip()
+    refresh_token = os.getenv("MELI_REFRESH_TOKEN", "").strip()
+    can_refresh = bool(client_id and client_secret and refresh_token)
+
+    if access_token or can_refresh:
+        if item_id:
+            kind, ml_id = "item", item_id.replace("-", "").strip().upper()
+        else:
+            kind, ml_id = extract_mercadolibre_id(url)
+
+        if kind and ml_id:
+            logger.info("Consultando Mercado Libre vía API oficial (%s %s).", kind, ml_id)
+            token = access_token
+            if not token:
+                token = refresh_mercadolibre_token(
+                    client_id, client_secret, refresh_token, timeout=timeout
+                )
+            try:
+                return get_mercadolibre_price_via_api(kind, ml_id, token, timeout=timeout)
+            except _MeliUnauthorizedError:
+                if not can_refresh:
+                    raise
+                logger.info("Token de Mercado Libre vencido; intentando refrescar...")
+                new_token = refresh_mercadolibre_token(
+                    client_id, client_secret, refresh_token, timeout=timeout
+                )
+                return get_mercadolibre_price_via_api(kind, ml_id, new_token, timeout=timeout)
+
     status_code, html = fetch_html(
         url,
         timeout=timeout,
