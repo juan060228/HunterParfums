@@ -30,5 +30,37 @@
     "tienda_nombre": "Arome México",
     "url": "https://arome.mx/products/y-hombre-yves-saint-lauren-edp",
     "precio_objetivo": 2800.0
+  },
+  {
+    "id": "valentino-coral-fantasy-100ml-sohrelia",
+    "nombre": "Valentino Uomo Born in Roma Coral Fantasy EDT 100ml",
+    "tienda": "oficial",
+    "tienda_nombre": "Sohrelia Perfumería",
+    "url": "https://sohrelia.com/products/valentino-uomo-born-in-roma-coral-fantasy-edt-100-ml",
+    "precio_objetivo": 2400.0
+  },
+  {
+    "id": "valentino-coral-fantasy-100ml-arome",
+    "nombre": "Valentino Uomo Born in Roma Coral Fantasy EDT 100ml",
+    "tienda": "oficial",
+    "tienda_nombre": "Arome México",
+    "url": "https://arome.mx/products/perfume-uomo-born-in-roma-coral-fantasy-para-hombre-de-valentino-edt-100ml",
+    "precio_objetivo": 2400.0
+  },
+  {
+    "id": "azzaro-tmw-parfum-100ml-cazanova",
+    "nombre": "Azzaro The Most Wanted Parfum 100ml",
+    "tienda": "oficial",
+    "tienda_nombre": "Cazanova Online",
+    "url": "https://cazanovaonline.mx/products/perfume-azzaro-the-most-wanted-parfum-100ml-edp",
+    "precio_objetivo": 2000.0
+  },
+  {
+    "id": "azzaro-tmw-parfum-100ml-sohrelia",
+    "nombre": "Azzaro The Most Wanted Parfum 100ml",
+    "tienda": "oficial",
+    "tienda_nombre": "Sohrelia Perfumería",
+    "url": "https://sohrelia.com/products/azzaro-the-most-wanted-parfum-100-ml-para-hombre",
+    "precio_objetivo": 2000.0
   }
 ]
