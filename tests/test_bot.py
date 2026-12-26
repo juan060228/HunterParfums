@@ -932,6 +932,111 @@ class TestWishlistSearcher(unittest.TestCase):
         self.assertEqual(results[0].price, 2350.0)
         self.assertTrue(results[0].in_stock)
 
+    def test_multi_ml_list_matching_and_shopify_variant_selection(self) -> None:
+        le_male = self.wishlist["jpg-le-male-le-parfum-125-200ml"]
+        vph = self.wishlist["versace-pour-homme-100ml"]
+        hawas = self.wishlist["rasasi-hawas-verde-100ml"]
+        halloween = self.wishlist["halloween-man-x-100-125ml"]
+
+        # Le Male Le Parfum acepta 125 y 200 ml, rechaza 75 ml y Elixir.
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "JPG Le Male Le Parfum 125 ml", 1550.0, "https://x.com/p"),
+                le_male,
+            )
+        )
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "JPG Le Male Le Parfum 200 ml", 1590.0, "https://x.com/p"),
+                le_male,
+            )
+        )
+        self.assertFalse(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "JPG Le Male Le Parfum 75 ml", 1200.0, "https://x.com/p"),
+                le_male,
+            )
+        )
+        self.assertFalse(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "JPG Le Male Elixir 125 ml", 1500.0, "https://x.com/p"),
+                le_male,
+            )
+        )
+
+        # Versace Pour Homme rechaza Dylan Blue.
+        self.assertFalse(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "Versace Pour Homme Dylan Blue 100 ml", 950.0, "https://x.com/p"),
+                vph,
+            )
+        )
+
+        # Hawas Verde acepta Verde y Green, rechaza Tropical y Duo.
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "Rasasi Hawas Verde 100 ml", 790.0, "https://x.com/p"),
+                hawas,
+            )
+        )
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "Perfume Árabe Rasasi Hawas Green Hombre EDP 100ml", 780.0, "https://x.com/p"),
+                hawas,
+            )
+        )
+        self.assertFalse(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "Rasasi Hawas Tropical 100 ml", 700.0, "https://x.com/p"),
+                hawas,
+            )
+        )
+        self.assertFalse(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "Duo Hawas Verde y Odyssey Aqua de 100 ML", 750.0, "https://x.com/p"),
+                hawas,
+            )
+        )
+
+        # Halloween Man X acepta título real 125 ml y rechaza Mystery.
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "J. Del Pozo Halloween X Eau De Toilette 125 Ml Para Hombre", 590.0, "https://x.com/p"),
+                halloween,
+            )
+        )
+        self.assertFalse(
+            matches_wishlist_item(
+                SearchMatch("s", "S", "Halloween Man Mystery 125 ml", 550.0, "https://x.com/p"),
+                halloween,
+            )
+        )
+
+        # Variante Shopify multi-ml elige la más barata en stock dentro de [125, 200] e ignora 75 ml.
+        base_match = SearchMatch(
+            store_id="cazanova",
+            store_name="Cazanova Online",
+            title="JPG Le Male Le Parfum",
+            price=1100.0,
+            url="https://cazanovaonline.mx/products/le-male-le-parfum",
+            in_stock=True,
+            has_multiple_prices=True,
+        )
+        resp = Mock(status_code=200)
+        resp.json.return_value = {
+            "variants": [
+                {"title": "75 ml", "price": 110000, "available": True},
+                {"title": "125 ml", "price": 159000, "available": True},
+                {"title": "200 ml", "price": 152000, "available": True},
+            ]
+        }
+        with patch("searchers.requests.get", return_value=resp):
+            picked = resolve_shopify_ml_variant(base_match, [125, 200])
+        self.assertIsNotNone(picked)
+        assert picked is not None
+        self.assertEqual(picked.price, 1520.0)
+        self.assertIn("200 ml", picked.title)
+
 
 if __name__ == "__main__":
     unittest.main()

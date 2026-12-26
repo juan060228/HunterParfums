@@ -184,12 +184,37 @@ def search_shopify_store(
     return matches
 
 
+def _normalize_target_mls(raw_ml: Any) -> list[int]:
+    """Normaliza `ml` (None, int o lista de ints) a una lista de enteros positivos."""
+    if raw_ml is None:
+        return []
+    if isinstance(raw_ml, list):
+        result: list[int] = []
+        for entry in raw_ml:
+            try:
+                val = int(entry)
+            except (TypeError, ValueError):
+                continue
+            if val > 0 and val not in result:
+                result.append(val)
+        return result
+    try:
+        val = int(raw_ml)
+    except (TypeError, ValueError):
+        return []
+    return [val] if val > 0 else []
+
+
 def resolve_shopify_ml_variant(
     match: SearchMatch,
-    target_ml: int,
+    target_ml: int | list[int],
     timeout: int = 15,
 ) -> SearchMatch | None:
     """Resuelve precio y stock exacto de la variante en ml usando <url>.js en Shopify."""
+    target_mls = _normalize_target_mls(target_ml)
+    if not target_mls:
+        return match
+
     js_url = f"{match.url.rstrip('/')}.js"
     headers = {**get_browser_headers(), "Accept": "application/json"}
     try:
@@ -209,23 +234,33 @@ def resolve_shopify_ml_variant(
     if not isinstance(variants, list) or len(variants) <= 1:
         return match
 
-    target_str = str(target_ml)
+    target_strs = [str(m) for m in target_mls]
+    matched_variants: list[SearchMatch] = []
+
     for variant in variants:
         if not isinstance(variant, dict):
             continue
         v_title = str(variant.get("title") or "")
         norm_v = normalize_seller_name(v_title)
         found_mls = ML_PATTERN.findall(norm_v)
-        if target_str in found_mls or re.search(rf"\b{re.escape(target_str)}\b", norm_v):
-            raw_price = variant.get("price")
-            try:
-                price = round(float(raw_price) / 100.0, 2)
-            except (TypeError, ValueError):
-                return None
-            if price <= 0:
-                return None
-            in_stock = bool(variant.get("available", True))
-            return SearchMatch(
+        matches_size = any(
+            t in found_mls or bool(re.search(rf"\b{re.escape(t)}\b", norm_v))
+            for t in target_strs
+        )
+        if not matches_size:
+            continue
+
+        raw_price = variant.get("price")
+        try:
+            price = round(float(raw_price) / 100.0, 2)
+        except (TypeError, ValueError):
+            continue
+        if price <= 0:
+            continue
+
+        in_stock = bool(variant.get("available", True))
+        matched_variants.append(
+            SearchMatch(
                 store_id=match.store_id,
                 store_name=match.store_name,
                 title=f"{match.title} ({v_title})",
@@ -234,8 +269,16 @@ def resolve_shopify_ml_variant(
                 in_stock=in_stock,
                 has_multiple_prices=False,
             )
+        )
 
-    return None
+    if not matched_variants:
+        return None
+
+    in_stock_matches = [m for m in matched_variants if m.in_stock]
+    if in_stock_matches:
+        return min(in_stock_matches, key=lambda m: m.price)
+
+    return matched_variants[0]
 
 
 def search_woocommerce_store(
@@ -394,19 +437,18 @@ def matches_wishlist_item(match: SearchMatch, item: dict[str, Any]) -> bool:
                 return False
 
     # Verificación de mililitros para no mezclar 60ml / 100ml / 120ml / 200ml.
-    target_ml = item.get("ml")
-    if target_ml is not None:
-        target_ml_int = int(target_ml)
+    target_mls = _normalize_target_mls(item.get("ml"))
+    if target_mls:
         title_mls = [int(found) for found in ML_PATTERN.findall(norm_title)]
         if title_mls:
-            if target_ml_int not in title_mls:
+            if not any(m in target_mls for m in title_mls):
                 return False
         else:
             if bool(item.get("requerir_ml_en_titulo", False)):
                 return False
             norm_path = normalize_seller_name(urlsplit(match.url).path)
             path_mls = [int(found) for found in ML_PATTERN.findall(norm_path)]
-            if path_mls and target_ml_int not in path_mls:
+            if path_mls and not any(m in target_mls for m in path_mls):
                 return False
 
     return True
@@ -437,7 +479,7 @@ def search_wishlist_item(
     item: dict[str, Any],
     stores: list[dict[str, str]] | None = None,
     timeout: int = 15,
-    delay_range: tuple[float, float] = (0.3, 0.8),
+    delay_range: tuple[float, float] = (0.15, 0.35),
 ) -> list[SearchMatch]:
     """Busca un perfume en todas las tiendas confiables y retorna la mejor oferta por tienda."""
     store_list = stores if stores is not None else TRUSTED_WEB_STORES
@@ -460,7 +502,7 @@ def search_wishlist_item(
             )
             continue
 
-        target_ml = item.get("ml")
+        target_mls = _normalize_target_mls(item.get("ml"))
         min_price = float(item.get("precio_minimo", 400.0))
         is_shopify = store["plataforma"].strip().lower() == "shopify"
 
@@ -468,12 +510,14 @@ def search_wishlist_item(
             if not matches_wishlist_item(match, item):
                 continue
 
-            if is_shopify and target_ml is not None:
-                target_ml_int = int(target_ml)
-                title_mls = [int(found) for found in ML_PATTERN.findall(normalize_seller_name(match.title))]
-                if match.has_multiple_prices or target_ml_int not in title_mls:
+            if is_shopify and target_mls:
+                title_mls = [
+                    int(found) for found in ML_PATTERN.findall(normalize_seller_name(match.title))
+                ]
+                has_explicit_target_ml = any(m in target_mls for m in title_mls)
+                if match.has_multiple_prices or not has_explicit_target_ml:
                     resolved = resolve_shopify_ml_variant(
-                        match, target_ml_int, timeout=timeout
+                        match, target_mls, timeout=timeout
                     )
                     if resolved is None or not resolved.in_stock or resolved.price < min_price:
                         continue

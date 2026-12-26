@@ -63,5 +63,142 @@
       "50 ml",
       "50ml"
     ]
+  },
+  {
+    "id": "jpg-le-beau-le-parfum-125ml",
+    "nombre": "Jean Paul Gaultier Le Beau Le Parfum 125ml",
+    "query": "Le Beau Le Parfum",
+    "precio_objetivo": 1500.0,
+    "ml": 125,
+    "palabras_requeridas": ["le beau", "le parfum"],
+    "palabras_excluidas": ["paradise", "garden", "flower", "edt", "eau de toilette", "75 ml", "75ml"]
+  },
+  {
+    "id": "jpg-le-male-le-parfum-125-200ml",
+    "nombre": "Jean Paul Gaultier Le Male Le Parfum 125/200ml",
+    "query": "Le Male Le Parfum",
+    "precio_objetivo": 1600.0,
+    "ml": [125, 200],
+    "palabras_requeridas": ["le male", "le parfum"],
+    "palabras_excluidas": ["elixir", "ultra", "pride", "lover", "edt", "eau de toilette", "75 ml", "75ml"]
+  },
+  {
+    "id": "dg-light-blue-eau-intense-100ml",
+    "nombre": "Dolce & Gabbana Light Blue Eau Intense 100ml",
+    "query": "Dolce Gabbana Light Blue Eau Intense",
+    "precio_objetivo": 1300.0,
+    "ml": 100,
+    "palabras_requeridas": [["dolce", "d g", "dg"], "light blue", "intense"],
+    "palabras_excluidas": [
+      "mujer",
+      "dama",
+      "woman",
+      "women",
+      "femme",
+      "forever",
+      "summer",
+      "italian",
+      "capri",
+      "50 ml",
+      "50ml",
+      "200 ml",
+      "200ml"
+    ]
+  },
+  {
+    "id": "versace-pour-homme-100ml",
+    "nombre": "Versace Pour Homme EDT 100ml",
+    "query": "Versace Pour Homme",
+    "precio_objetivo": 1000.0,
+    "ml": 100,
+    "palabras_requeridas": ["versace", "pour homme"],
+    "palabras_excluidas": ["dylan", "oud", "noir", "eros", "fraiche", "50 ml", "50ml", "200 ml", "200ml"]
+  },
+  {
+    "id": "missoni-wave-100ml",
+    "nombre": "Missoni Wave EDT 100ml",
+    "query": "Missoni Wave",
+    "precio_objetivo": 900.0,
+    "ml": 100,
+    "palabras_requeridas": ["missoni", "wave"],
+    "palabras_excluidas": ["50 ml", "50ml"]
+  },
+  {
+    "id": "armaf-odyssey-mega-100-200ml",
+    "nombre": "Armaf Odyssey Mega 100/200ml",
+    "query": "Armaf Odyssey Mega",
+    "precio_objetivo": 700.0,
+    "ml": [100, 200],
+    "palabras_requeridas": ["armaf", "odyssey", "mega"],
+    "palabras_excluidas": [
+      "mandarin",
+      "aqua",
+      "limoni",
+      "tyrant",
+      "spectra",
+      "candee",
+      "dubai",
+      "wild",
+      "white",
+      "black"
+    ]
+  },
+  {
+    "id": "halloween-man-x-100-125ml",
+    "nombre": "Halloween Man X EDT 100/125ml",
+    "query": "Halloween Man X",
+    "precio_objetivo": 600.0,
+    "ml": [100, 125],
+    "palabras_requeridas": ["halloween", "x"],
+    "palabras_excluidas": ["hero", "shot", "rock", "mystery", "mujer", "dama", "75 ml", "75ml", "200 ml", "200ml"]
+  },
+  {
+    "id": "french-avenue-essence-de-blanc-100ml",
+    "nombre": "French Avenue Essence de Blanc 100ml",
+    "query": "Essence de Blanc",
+    "precio_objetivo": 700.0,
+    "ml": 100,
+    "palabras_requeridas": [["french avenue", "fragrance world"], "essence", "blanc"],
+    "palabras_excluidas": ["50 ml", "50ml"]
+  },
+  {
+    "id": "armaf-cdn-iconic-100-105ml",
+    "nombre": "Armaf Club de Nuit Iconic 100/105ml",
+    "query": "Armaf Club de Nuit Iconic",
+    "precio_objetivo": 680.0,
+    "ml": [100, 105],
+    "palabras_requeridas": ["armaf", ["club de nuit", "cdn"], "iconic"],
+    "palabras_excluidas": [
+      "intense",
+      "sillage",
+      "milestone",
+      "untold",
+      "urban",
+      "elixir",
+      "precieux",
+      "200 ml",
+      "200ml"
+    ]
+  },
+  {
+    "id": "rasasi-hawas-verde-100ml",
+    "nombre": "Rasasi Hawas Verde 100ml",
+    "query": "Hawas Verde",
+    "precio_objetivo": 800.0,
+    "ml": 100,
+    "palabras_requeridas": ["hawas", ["verde", "green"]],
+    "palabras_excluidas": [
+      "tropical",
+      "ice",
+      "black",
+      "fire",
+      "elixir",
+      "kobra",
+      "cobra",
+      "boa",
+      "for her",
+      "mujer",
+      "dama"
+    ]
   }
 ]

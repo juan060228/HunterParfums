@@ -368,7 +368,7 @@ def run_check(
 
     if wishlist:
         logger.info("Iniciando búsqueda automática de %d perfume(s) en tiendas confiables.", len(wishlist))
-        search_delay = (0.0, 0.0) if delay_range[1] <= 0 else (0.3, 0.8)
+        search_delay = (0.0, 0.0) if delay_range[1] <= 0 else (0.15, 0.35)
 
     for item in wishlist:
         item_id = str(item["id"])
