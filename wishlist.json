@@ -1,0 +1,67 @@
+[
+  {
+    "id": "mancera-french-riviera-120ml",
+    "nombre": "Mancera French Riviera Eau de Parfum 120ml",
+    "query": "Mancera French Riviera",
+    "precio_objetivo": 2400.0,
+    "ml": 120,
+    "palabras_requeridas": ["mancera", "french riviera"],
+    "palabras_excluidas": ["carlo corinto", "60 ml", "60ml"]
+  },
+  {
+    "id": "ysl-y-edp-100ml",
+    "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml",
+    "query": "Yves Saint Laurent Y Eau de Parfum",
+    "precio_objetivo": 2600.0,
+    "ml": 100,
+    "palabras_requeridas": [
+      ["yves saint laurent", "ysl", "yves saint lauren"],
+      "y",
+      ["eau de parfum", "edp"]
+    ],
+    "palabras_excluidas": [
+      "intense",
+      "le parfum",
+      "elixir",
+      "live",
+      "fraiche",
+      "edt",
+      "eau de toilette",
+      "libre",
+      "myslf",
+      "myself",
+      "60 ml",
+      "60ml",
+      "200 ml",
+      "200ml"
+    ]
+  },
+  {
+    "id": "valentino-coral-fantasy-100ml",
+    "nombre": "Valentino Uomo Born in Roma Coral Fantasy EDT 100ml",
+    "query": "Valentino Coral Fantasy",
+    "precio_objetivo": 2400.0,
+    "ml": 100,
+    "palabras_requeridas": ["valentino", "coral fantasy"],
+    "palabras_excluidas": ["donna", "mujer", "dama", "intense", "green", "yellow", "50 ml", "50ml"]
+  },
+  {
+    "id": "azzaro-tmw-parfum-100ml",
+    "nombre": "Azzaro The Most Wanted Parfum 100ml",
+    "query": "Azzaro The Most Wanted Parfum",
+    "precio_objetivo": 2000.0,
+    "ml": 100,
+    "palabras_requeridas": ["azzaro", "most wanted", "parfum"],
+    "palabras_excluidas": [
+      "intense",
+      "eau de parfum",
+      "edp",
+      "edt",
+      "forever",
+      "elixir",
+      "absolu",
+      "50 ml",
+      "50ml"
+    ]
+  }
+]

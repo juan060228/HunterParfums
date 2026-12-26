@@ -19,9 +19,11 @@ perfume-price-bot/
 │   └── test_bot.py            # Pruebas unitarias offline (sin red)
 ├── main.py                    # Orquestador, lógica anti-spam y CLI (--test)
 ├── notifier.py                # Envío de mensajes Markdown vía Telegram API
+├── searchers.py               # Búsqueda automática en 7 tiendas confiables
 ├── sellers.py                 # Filtro de vendedores confiables anti-imitaciones
 ├── trusted_sellers.json       # Lista Don Michi 5.0 (Amazon MX y Mercado Libre MX)
-├── products.json              # Lista configurable de perfumes a monitorear
+├── wishlist.json              # Perfumes buscados automáticamente en tiendas confiables
+├── products.json              # Lista configurable de URLs directas (ej. Amazon MX)
 ├── state.json                 # Memoria anti-spam (se versiona en git)
 ├── requirements.txt
 ├── .env.example
@@ -53,7 +55,21 @@ Ejemplo:
 }
 ```
 
-## 2. Filtro de vendedores confiables (`trusted_sellers.json`)
+## 2. Búsqueda automática multi-tienda (`wishlist.json`)
+
+En [wishlist.json](wishlist.json) puedes definir un perfume una sola vez y el bot lo busca automáticamente cada hora en **7 tiendas web confiables** de la lista **Don Michi 5.0**:
+
+- **Shopify:** Sohrelia Perfumería (`sohrelia.com`), Cazanova Online (`cazanovaonline.mx`), Arome México (`arome.mx`), Aromica (`aromica.mx`).
+- **WooCommerce:** Bellaroma (`bellaroma.mx`).
+- **Tiendanube:** Amora The Beauty Market (`amoramarket.com.mx`), Starlan Perfumes (`starlanperfumes.com`).
+
+Reglas de precisión automáticas:
+- Solo considera productos **con stock disponible** y precio >= `precio_minimo` (default `$400 MXN`).
+- Descarta automáticamente `decant`, `tester`, `muestra`, `mini`, `set`, `estuche`, `desodorante`, `refill`, `imitacion`, etc.
+- Valida `palabras_requeridas`, `palabras_excluidas` y el tamaño exacto en `ml` para no mezclar versiones (ej. 60ml vs 100ml, EDT vs EDP vs Parfum).
+- Cada combinación `perfume + tienda` mantiene su propia memoria anti-spam en `state.json`.
+
+## 3. Filtro de vendedores confiables (`trusted_sellers.json`)
 
 Para evitar alertas de imitaciones en Amazon México y Mercado Libre México, el bot verifica el vendedor contra [trusted_sellers.json](trusted_sellers.json) (lista **Don Michi Ofertas 5.0**):
 

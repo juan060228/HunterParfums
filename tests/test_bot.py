@@ -38,9 +38,18 @@ from scrapers.official import (
     extract_official_price,
     get_official_price,
 )
+from searchers import (
+    SearchMatch,
+    matches_wishlist_item,
+    search_shopify_store,
+    search_tiendanube_store,
+    search_wishlist_item,
+    search_woocommerce_store,
+)
 from sellers import classify_seller, load_trusted_sellers, normalize_seller_name
 
 TRUSTED_SELLERS_PATH = Path(__file__).resolve().parent.parent / "trusted_sellers.json"
+WISHLIST_PATH = Path(__file__).resolve().parent.parent / "wishlist.json"
 
 
 class TestParsePrice(unittest.TestCase):
@@ -486,6 +495,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                     test_mode=False,
                     delay_range=(0.0, 0.0),
                     trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                    wishlist_path=None,
                 )
             self.assertEqual(code, 0)
             return sent_prices
@@ -526,6 +536,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                 test_mode=False,
                 delay_range=(0.0, 0.0),
                 trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                wishlist_path=None,
             )
         self.assertEqual(code, 0)
         mock_alert.assert_not_called()
@@ -546,6 +557,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                 test_mode=False,
                 delay_range=(0.0, 0.0),
                 trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                wishlist_path=None,
             )
         mock_alert.assert_not_called()
 
@@ -562,6 +574,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                 test_mode=False,
                 delay_range=(0.0, 0.0),
                 trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                wishlist_path=None,
             )
         mock_alert.assert_called_once_with(
             ml_product, 1500.0, seller="Protop", seller_status="caution"
@@ -594,6 +607,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                 test_mode=False,
                 delay_range=(0.0, 0.0),
                 trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                wishlist_path=None,
             )
 
         self.assertEqual(code, 0)
@@ -624,6 +638,7 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
                 test_mode=True,
                 delay_range=(0.0, 0.0),
                 trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                wishlist_path=None,
             )
 
         self.assertEqual(code, 0)
@@ -634,6 +649,222 @@ class TestAntiSpamAndRunCheck(unittest.TestCase):
         self.assertIn("Amazon México [confiable]", output)
         self.assertIn("Versace Eros 100ml", output)
         self.assertEqual(self.state_path.read_text(encoding="utf-8"), initial_state)
+
+
+class TestWishlistSearcher(unittest.TestCase):
+    def setUp(self) -> None:
+        self.wishlist = {
+            item["id"]: item
+            for item in json.loads(WISHLIST_PATH.read_text(encoding="utf-8"))
+        }
+
+    def test_shopify_search_parsing(self) -> None:
+        mock_resp = Mock(status_code=200)
+        mock_resp.json.return_value = {
+            "resources": {
+                "results": {
+                    "products": [
+                        {
+                            "title": "Valentino Uomo born In Roma Coral Fantasy Edt 100 Ml",
+                            "price": "2682.00",
+                            "url": "/products/coral-fantasy?_pos=1",
+                            "available": True,
+                        },
+                        {
+                            "title": "Agotado Coral Fantasy 100 Ml",
+                            "price": "1900.00",
+                            "url": "/products/agotado",
+                            "available": False,
+                        },
+                    ]
+                }
+            }
+        }
+        with patch("searchers.requests.get", return_value=mock_resp):
+            matches = search_shopify_store(
+                "sohrelia.com", "sohrelia", "Sohrelia Perfumería", "coral fantasy"
+            )
+        self.assertEqual(len(matches), 2)
+        self.assertTrue(matches[0].in_stock)
+        self.assertEqual(matches[0].url, "https://sohrelia.com/products/coral-fantasy")
+        self.assertFalse(matches[1].in_stock)
+
+    def test_woocommerce_search_parsing(self) -> None:
+        mock_resp = Mock(status_code=200)
+        mock_resp.json.return_value = [
+            {
+                "name": "Azzaro The Most Wanted Parfum 100 ml",
+                "permalink": "https://www.bellaroma.mx/azzaro-tmw-parfum/",
+                "prices": {"price": "219950", "currency_minor_unit": 2},
+                "is_in_stock": True,
+            },
+            {
+                "name": "Azzaro Agotado 100 ml",
+                "permalink": "https://www.bellaroma.mx/azzaro-agotado/",
+                "prices": {"price": "150000", "currency_minor_unit": 2},
+                "is_in_stock": False,
+            },
+        ]
+        with patch("searchers.requests.get", return_value=mock_resp):
+            matches = search_woocommerce_store(
+                "bellaroma.mx", "bellaroma", "Bellaroma", "azzaro"
+            )
+        self.assertEqual(len(matches), 2)
+        self.assertEqual(matches[0].price, 2199.5)
+        self.assertTrue(matches[0].in_stock)
+        self.assertFalse(matches[1].in_stock)
+
+    def test_tiendanube_search_parsing_and_stock_detection(self) -> None:
+        html = """
+        <html><body>
+          <div class="js-item-product" data-product-id="1">
+            <a href="/productos/coral-fantasy-100ml/">
+              <span class="js-item-name">Valentino Coral Fantasy 100 ml EDT</span>
+            </a>
+            <span class="js-price-display">$1,899.00</span>
+            <span class="js-item-no-stock">SIN STOCK</span>
+          </div>
+          <div class="js-item-product" data-product-id="2">
+            <a href="/productos/azzaro-parfum-100ml/">
+              <span class="js-item-name">Azzaro The Most Wanted Parfum 100 ml</span>
+            </a>
+            <span class="js-price-display">$1,999.00</span>
+          </div>
+        </body></html>
+        """
+        mock_resp = Mock(status_code=200, text=html)
+        with patch("searchers.requests.get", return_value=mock_resp):
+            matches = search_tiendanube_store(
+                "starlanperfumes.com", "starlan", "Starlan Perfumes", "perfume"
+            )
+        self.assertEqual(len(matches), 2)
+        self.assertFalse(matches[0].in_stock)
+        self.assertTrue(matches[1].in_stock)
+        self.assertEqual(matches[1].price, 1999.0)
+        self.assertEqual(
+            matches[1].url,
+            "https://starlanperfumes.com/productos/azzaro-parfum-100ml/",
+        )
+
+    def test_strict_filtering_accepts_real_titles_and_rejects_noise(self) -> None:
+        ysl_item = self.wishlist["ysl-y-edp-100ml"]
+        mancera_item = self.wishlist["mancera-french-riviera-120ml"]
+        coral_item = self.wishlist["valentino-coral-fantasy-100ml"]
+        azzaro_item = self.wishlist["azzaro-tmw-parfum-100ml"]
+
+        # Real live titles accepted
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("arome", "Arome", "Perfume Y para Hombre de Yves Saint Laurent EDP 100ML", 3386.0, "https://arome.mx/products/y-hombre-edp"),
+                ysl_item,
+            )
+        )
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("cazanova", "Cazanova", "Perfume Azzaro The Most Wanted Parfum", 2338.0, "https://cazanovaonline.mx/products/azzaro-100ml-edp"),
+                azzaro_item,
+            )
+        )
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("cazanova", "Cazanova", "Perfume Mancera French Riviera EDP", 2790.0, "https://cazanovaonline.mx/products/perfume-1"),
+                mancera_item,
+            )
+        )
+        self.assertTrue(
+            matches_wishlist_item(
+                SearchMatch("sohrelia", "Sohrelia", "Valentino Uomo born In Roma Coral Fantasy Edt 100 Ml", 2682.0, "https://sohrelia.com/products/coral-100"),
+                coral_item,
+            )
+        )
+
+        # Noise rejected
+        rejected_cases = [
+            (SearchMatch("s", "S", "Decant Mancera French Riviera 10 ml", 450.0, "https://x.com/p"), mancera_item),
+            (SearchMatch("s", "S", "Tester Mancera French Riviera 120 ml", 1800.0, "https://x.com/p"), mancera_item),
+            (SearchMatch("s", "S", "Set Valentino Coral Fantasy 100 ml", 2100.0, "https://x.com/p"), coral_item),
+            (SearchMatch("s", "S", "Perfume French Riviera For Him de Carlo Corinto 100ml", 499.0, "https://x.com/p"), mancera_item),
+            (SearchMatch("s", "S", "Perfume Mancera French Riviera 60ml EDP", 2100.0, "https://x.com/p"), mancera_item),
+            (SearchMatch("s", "S", "Valentino Donna Born In Roma Coral Fantasy 100 ml", 2200.0, "https://x.com/p"), coral_item),
+            (SearchMatch("s", "S", "Azzaro The Most Wanted Intense 100ml EDP", 1800.0, "https://x.com/p"), azzaro_item),
+            (SearchMatch("s", "S", "Azzaro The Most Wanted Parfum 100ml", 1900.0, "https://x.com/p", in_stock=False), azzaro_item),
+            (SearchMatch("s", "S", "Azzaro The Most Wanted Parfum 100ml", 150.0, "https://x.com/p"), azzaro_item),
+        ]
+        for match, item in rejected_cases:
+            with self.subTest(title=match.title, item=item["id"]):
+                self.assertFalse(matches_wishlist_item(match, item))
+
+    def test_search_wishlist_item_survives_store_error(self) -> None:
+        stores = [
+            {"id": "bad", "nombre": "Falla", "dominio": "bad.example", "plataforma": "shopify"},
+            {"id": "ok", "nombre": "Sohrelia", "dominio": "sohrelia.com", "plataforma": "shopify"},
+        ]
+
+        def fake_dispatch(store: dict, query: str, timeout: int = 15) -> list[SearchMatch]:
+            if store["id"] == "bad":
+                raise RuntimeError("timeout")
+            return [
+                SearchMatch("ok", "Sohrelia", "Azzaro The Most Wanted Parfum 100 ml", 1950.0, "https://sohrelia.com/p/1"),
+                SearchMatch("ok", "Sohrelia", "Azzaro The Most Wanted Parfum 100 ml Promo", 1899.0, "https://sohrelia.com/p/2"),
+            ]
+
+        with patch("searchers._dispatch_store_search", side_effect=fake_dispatch):
+            results = search_wishlist_item(
+                self.wishlist["azzaro-tmw-parfum-100ml"],
+                stores=stores,
+                delay_range=(0.0, 0.0),
+            )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].price, 1899.0)
+
+    def test_run_check_wishlist_alerts_and_antispam(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            products_path = root / "products.json"
+            state_path = root / "state.json"
+            wishlist_path = root / "wishlist.json"
+            products_path.write_text("[]", encoding="utf-8")
+            state_path.write_text("{}", encoding="utf-8")
+            wishlist_path.write_text(
+                json.dumps([self.wishlist["azzaro-tmw-parfum-100ml"]]),
+                encoding="utf-8",
+            )
+            match = SearchMatch(
+                "cazanova",
+                "Cazanova Online",
+                "Azzaro The Most Wanted Parfum 100 ml",
+                1950.0,
+                "https://cazanovaonline.mx/products/azzaro-tmw-parfum",
+            )
+
+            with (
+                patch("main.search_wishlist_item", return_value=[match]),
+                patch("main.send_price_alert", return_value=True) as mock_alert,
+            ):
+                bot_main.run_check(
+                    products_path,
+                    state_path,
+                    delay_range=(0.0, 0.0),
+                    trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                    wishlist_path=wishlist_path,
+                )
+                self.assertEqual(mock_alert.call_count, 1)
+
+                # Segunda ejecución al mismo precio -> anti-spam omite alerta.
+                bot_main.run_check(
+                    products_path,
+                    state_path,
+                    delay_range=(0.0, 0.0),
+                    trusted_sellers_path=TRUSTED_SELLERS_PATH,
+                    wishlist_path=wishlist_path,
+                )
+                self.assertEqual(mock_alert.call_count, 1)
+
+            saved_state = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                saved_state["wishlist:azzaro-tmw-parfum-100ml:cazanova"]["last_notified_price"],
+                1950.0,
+            )
 
 
 if __name__ == "__main__":

@@ -25,14 +25,17 @@ from scrapers import (
     ScraperError,
     get_offer,
 )
+from searchers import search_wishlist_item
 from sellers import classify_seller, load_trusted_sellers
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PRODUCTS_PATH = BASE_DIR / "products.json"
 DEFAULT_STATE_PATH = BASE_DIR / "state.json"
 DEFAULT_TRUSTED_SELLERS_PATH = BASE_DIR / "trusted_sellers.json"
+DEFAULT_WISHLIST_PATH = BASE_DIR / "wishlist.json"
 
 REQUIRED_PRODUCT_KEYS = ("id", "nombre", "tienda", "url", "precio_objetivo")
+REQUIRED_WISHLIST_KEYS = ("id", "nombre", "query", "precio_objetivo")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -65,6 +68,36 @@ def load_products(path: Path) -> list[dict[str, Any]]:
         valid_products.append(item)
 
     return valid_products
+
+
+def load_wishlist(path: Path) -> list[dict[str, Any]]:
+    """Carga y valida la lista de búsqueda automática desde wishlist.json."""
+    if not path.exists():
+        return []
+
+    raw = path.read_text(encoding="utf-8").strip()
+    if not raw:
+        return []
+
+    data = json.loads(raw)
+    if not isinstance(data, list):
+        raise ValueError("wishlist.json debe contener una lista JSON de perfumes.")
+
+    valid_items: list[dict[str, Any]] = []
+    for index, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(
+                f"El elemento de wishlist en la posición {index} no es un objeto JSON."
+            )
+        missing = [key for key in REQUIRED_WISHLIST_KEYS if key not in item]
+        if missing:
+            raise ValueError(
+                f"El elemento de wishlist en la posición {index} no tiene los campos requeridos: "
+                f"{', '.join(missing)}"
+            )
+        valid_items.append(item)
+
+    return valid_items
 
 
 def load_state(path: Path) -> dict[str, dict[str, Any]]:
@@ -146,12 +179,14 @@ def run_check(
     test_mode: bool = False,
     delay_range: tuple[float, float] = (1.0, 2.5),
     trusted_sellers_path: Path = DEFAULT_TRUSTED_SELLERS_PATH,
+    wishlist_path: Path | None = DEFAULT_WISHLIST_PATH,
 ) -> int:
-    """Ejecuta el ciclo de revisión de precios para todos los productos configurados."""
+    """Ejecuta el ciclo de revisión de precios (URLs directas + búsqueda automática)."""
     # Cargar variables opcionales de APIs (KEEPA_API_KEY, MELI_*) desde .env local.
     load_dotenv(dotenv_path=BASE_DIR / ".env", override=False)
 
     products = load_products(products_path)
+    wishlist = load_wishlist(wishlist_path) if wishlist_path is not None else []
     trusted_sellers = load_trusted_sellers(trusted_sellers_path)
     state = {} if test_mode else load_state(state_path)
     state_changed = False
@@ -331,6 +366,115 @@ def run_check(
                     current_price,
                 )
 
+    if wishlist:
+        logger.info("Iniciando búsqueda automática de %d perfume(s) en tiendas confiables.", len(wishlist))
+        search_delay = (0.0, 0.0) if delay_range[1] <= 0 else (0.3, 0.8)
+
+    for item in wishlist:
+        item_id = str(item["id"])
+        name = str(item["nombre"])
+        target_price = float(item["precio_objetivo"])
+        logger.info("Buscando '%s' en tiendas web confiables...", name)
+
+        matches = search_wishlist_item(item, delay_range=search_delay)
+        if not matches:
+            logger.info("Sin existencias coincidentes para '%s' en tiendas confiables.", name)
+            summary_lines.append(
+                f"- {name} (búsqueda automática): Sin existencias coincidentes"
+            )
+            continue
+
+        for match in matches:
+            virtual_id = f"wishlist:{item_id}:{match.store_id}"
+            virtual_product = {
+                "id": virtual_id,
+                "nombre": name,
+                "tienda": "oficial",
+                "tienda_nombre": match.store_name,
+                "url": match.url,
+                "precio_objetivo": target_price,
+            }
+            status_label = "BAJO OBJETIVO" if match.price <= target_price else "sobre objetivo"
+            summary_lines.append(
+                f"- {name} ({match.store_name}): ${match.price:,.2f} MXN "
+                f"(objetivo: ${target_price:,.2f} MXN) | "
+                f"Vendedor: {match.store_name} [tienda directa] | [{status_label}]"
+            )
+            logger.info(
+                "Coincidencia para '%s' en %s: $%.2f MXN (objetivo: $%.2f MXN) — '%s'.",
+                name,
+                match.store_name,
+                match.price,
+                target_price,
+                match.title,
+            )
+
+            if test_mode:
+                continue
+
+            should_notify, should_reset = evaluate_price_state(
+                product_id=virtual_id,
+                current_price=match.price,
+                target_price=target_price,
+                state=state,
+            )
+
+            if should_notify:
+                logger.info(
+                    "Condición de alerta cumplida para '%s' en %s. Enviando notificación...",
+                    name,
+                    match.store_name,
+                )
+                try:
+                    sent = send_price_alert(
+                        virtual_product,
+                        match.price,
+                        seller=match.store_name,
+                        seller_status="official",
+                    )
+                except TelegramConfigError as exc:
+                    logger.error("Configuración de Telegram incompleta: %s", exc)
+                    continue
+
+                if sent:
+                    state[virtual_id] = {
+                        "last_notified_price": match.price,
+                        "last_notified_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                    state_changed = True
+                    logger.info(
+                        "Alerta enviada y estado actualizado para '%s' en %s ($%.2f MXN).",
+                        name,
+                        match.store_name,
+                        match.price,
+                    )
+                else:
+                    logger.warning(
+                        "No se pudo enviar la alerta para '%s' en %s; se reintentará.",
+                        name,
+                        match.store_name,
+                    )
+            elif should_reset:
+                del state[virtual_id]
+                state_changed = True
+                logger.info(
+                    "El precio de '%s' en %s subió sobre el objetivo ($%.2f > $%.2f). "
+                    "Estado anti-spam reiniciado.",
+                    name,
+                    match.store_name,
+                    match.price,
+                    target_price,
+                )
+            elif match.price <= target_price:
+                last_price = state.get(virtual_id, {}).get("last_notified_price")
+                logger.info(
+                    "Anti-spam: '%s' en %s ya fue notificado a $%.2f MXN (actual: $%.2f MXN).",
+                    name,
+                    match.store_name,
+                    float(last_price),
+                    match.price,
+                )
+
     if test_mode:
         print("\n=== Resultados del modo prueba ===")
         for line in summary_lines:
@@ -397,6 +541,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_TRUSTED_SELLERS_PATH,
         help="Ruta al archivo de vendedores confiables (por defecto: trusted_sellers.json).",
     )
+    parser.add_argument(
+        "--wishlist",
+        type=Path,
+        default=DEFAULT_WISHLIST_PATH,
+        help="Ruta al archivo de búsqueda automática (por defecto: wishlist.json).",
+    )
     return parser.parse_args(argv)
 
 
@@ -409,6 +559,7 @@ def main(argv: list[str] | None = None) -> int:
             state_path=args.state,
             test_mode=args.test,
             trusted_sellers_path=args.trusted_sellers,
+            wishlist_path=args.wishlist,
         )
     except Exception as exc:
         logger.error("Error fatal: %s", exc)
