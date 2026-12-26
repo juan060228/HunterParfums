@@ -48,7 +48,7 @@
   {
     "id": "azzaro-tmw-parfum-100ml",
     "nombre": "Azzaro The Most Wanted Parfum 100ml",
-    "query": "Azzaro The Most Wanted Parfum",
+    "query": "Azzaro Most Wanted",
     "precio_objetivo": 2000.0,
     "ml": 100,
     "palabras_requeridas": ["azzaro", "most wanted", "parfum"],

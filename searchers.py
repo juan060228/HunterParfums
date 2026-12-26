@@ -29,6 +29,7 @@ class SearchMatch:
     price: float
     url: str
     in_stock: bool = True
+    has_multiple_prices: bool = False
 
 
 TRUSTED_WEB_STORES: list[dict[str, str]] = [
@@ -105,6 +106,7 @@ DEFAULT_EXCLUDED_TERMS = (
     "imitacion",
     "clon",
     "contratipo",
+    "duo",
 )
 
 ML_PATTERN = re.compile(r"\b(\d{1,3})\s*ml\b", re.I)
@@ -163,6 +165,11 @@ def search_shopify_store(
             full_url = f"https://{domain}{raw_url if raw_url.startswith('/') else '/' + raw_url}"
 
         in_stock = item.get("available") is not False
+        price_min = parse_price(item.get("price_min"))
+        price_max = parse_price(item.get("price_max"))
+        has_multiple_prices = bool(
+            price_min is not None and price_max is not None and price_min != price_max
+        )
         matches.append(
             SearchMatch(
                 store_id=store_id,
@@ -171,9 +178,64 @@ def search_shopify_store(
                 price=price,
                 url=full_url,
                 in_stock=in_stock,
+                has_multiple_prices=has_multiple_prices,
             )
         )
     return matches
+
+
+def resolve_shopify_ml_variant(
+    match: SearchMatch,
+    target_ml: int,
+    timeout: int = 15,
+) -> SearchMatch | None:
+    """Resuelve precio y stock exacto de la variante en ml usando <url>.js en Shopify."""
+    js_url = f"{match.url.rstrip('/')}.js"
+    headers = {**get_browser_headers(), "Accept": "application/json"}
+    try:
+        response = requests.get(js_url, headers=headers, timeout=timeout)
+    except requests.RequestException:
+        return None if match.has_multiple_prices else match
+
+    if response.status_code != 200:
+        return None if match.has_multiple_prices else match
+
+    try:
+        data = response.json()
+    except ValueError:
+        return None if match.has_multiple_prices else match
+
+    variants = data.get("variants")
+    if not isinstance(variants, list) or len(variants) <= 1:
+        return match
+
+    target_str = str(target_ml)
+    for variant in variants:
+        if not isinstance(variant, dict):
+            continue
+        v_title = str(variant.get("title") or "")
+        norm_v = normalize_seller_name(v_title)
+        found_mls = ML_PATTERN.findall(norm_v)
+        if target_str in found_mls or re.search(rf"\b{re.escape(target_str)}\b", norm_v):
+            raw_price = variant.get("price")
+            try:
+                price = round(float(raw_price) / 100.0, 2)
+            except (TypeError, ValueError):
+                return None
+            if price <= 0:
+                return None
+            in_stock = bool(variant.get("available", True))
+            return SearchMatch(
+                store_id=match.store_id,
+                store_name=match.store_name,
+                title=f"{match.title} ({v_title})",
+                price=price,
+                url=match.url,
+                in_stock=in_stock,
+                has_multiple_prices=False,
+            )
+
+    return None
 
 
 def search_woocommerce_store(
@@ -398,9 +460,25 @@ def search_wishlist_item(
             )
             continue
 
+        target_ml = item.get("ml")
+        min_price = float(item.get("precio_minimo", 400.0))
+        is_shopify = store["plataforma"].strip().lower() == "shopify"
+
         for match in raw_matches:
             if not matches_wishlist_item(match, item):
                 continue
+
+            if is_shopify and target_ml is not None:
+                target_ml_int = int(target_ml)
+                title_mls = [int(found) for found in ML_PATTERN.findall(normalize_seller_name(match.title))]
+                if match.has_multiple_prices or target_ml_int not in title_mls:
+                    resolved = resolve_shopify_ml_variant(
+                        match, target_ml_int, timeout=timeout
+                    )
+                    if resolved is None or not resolved.in_stock or resolved.price < min_price:
+                        continue
+                    match = resolved
+
             prev = best_per_store.get(match.store_id)
             if prev is None or match.price < prev.price:
                 best_per_store[match.store_id] = match

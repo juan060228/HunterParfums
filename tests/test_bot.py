@@ -41,6 +41,7 @@ from scrapers.official import (
 from searchers import (
     SearchMatch,
     matches_wishlist_item,
+    resolve_shopify_ml_variant,
     search_shopify_store,
     search_tiendanube_store,
     search_wishlist_item,
@@ -865,6 +866,71 @@ class TestWishlistSearcher(unittest.TestCase):
                 saved_state["wishlist:azzaro-tmw-parfum-100ml:cazanova"]["last_notified_price"],
                 1950.0,
             )
+
+    def test_shopify_multivariant_resolves_exact_ml_and_stock(self) -> None:
+        base_match = SearchMatch(
+            store_id="cazanova",
+            store_name="Cazanova Online",
+            title="Perfume Mancera French Riviera EDP",
+            price=2360.0,
+            url="https://cazanovaonline.mx/products/perfume-1",
+            in_stock=True,
+            has_multiple_prices=True,
+        )
+        out_resp = Mock(status_code=200)
+        out_resp.json.return_value = {
+            "variants": [
+                {"title": "120 ml", "price": 279000, "available": False},
+                {"title": "60 ml", "price": 236000, "available": True},
+            ]
+        }
+        with patch("searchers.requests.get", return_value=out_resp):
+            resolved = resolve_shopify_ml_variant(base_match, 120)
+        self.assertIsNotNone(resolved)
+        assert resolved is not None
+        self.assertEqual(resolved.price, 2790.0)
+        self.assertFalse(resolved.in_stock)
+
+        # search_wishlist_item debe descartar 120 ml agotado y NO alertar con $2,360 (60 ml).
+        stores = [
+            {
+                "id": "cazanova",
+                "nombre": "Cazanova Online",
+                "dominio": "cazanovaonline.mx",
+                "plataforma": "shopify",
+            }
+        ]
+        with (
+            patch("searchers._dispatch_store_search", return_value=[base_match]),
+            patch("searchers.requests.get", return_value=out_resp),
+        ):
+            results = search_wishlist_item(
+                self.wishlist["mancera-french-riviera-120ml"],
+                stores=stores,
+                delay_range=(0.0, 0.0),
+            )
+        self.assertEqual(results, [])
+
+        # Si 120 ml sí está disponible, devuelve su precio exacto.
+        in_resp = Mock(status_code=200)
+        in_resp.json.return_value = {
+            "variants": [
+                {"title": "120 ml", "price": 235000, "available": True},
+                {"title": "60 ml", "price": 199000, "available": True},
+            ]
+        }
+        with (
+            patch("searchers._dispatch_store_search", return_value=[base_match]),
+            patch("searchers.requests.get", return_value=in_resp),
+        ):
+            results = search_wishlist_item(
+                self.wishlist["mancera-french-riviera-120ml"],
+                stores=stores,
+                delay_range=(0.0, 0.0),
+            )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].price, 2350.0)
+        self.assertTrue(results[0].in_stock)
 
 
 if __name__ == "__main__":
