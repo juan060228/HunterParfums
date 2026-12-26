@@ -370,7 +370,9 @@ def run_check(
         logger.info("Iniciando búsqueda automática de %d perfume(s) en tiendas confiables.", len(wishlist))
         search_delay = (0.0, 0.0) if delay_range[1] <= 0 else (0.15, 0.35)
 
-    for item in wishlist:
+    for index, item in enumerate(wishlist):
+        if index > 0 and search_delay[1] > 0:
+            time.sleep(random.uniform(*search_delay))
         item_id = str(item["id"])
         name = str(item["nombre"])
         target_price = float(item["precio_objetivo"])

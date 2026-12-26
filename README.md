@@ -1,6 +1,6 @@
 # Bot de Telegram — Monitor de Precios de Perfumes (MX)
 
-Bot ligero en Python que revisa periódicamente precios de perfumes en **Amazon México**, **Mercado Libre México** y **tiendas oficiales / perfumerías web confiables**, y envía alertas por Telegram cuando bajan de tu precio objetivo. Está diseñado para ejecutarse gratis cada hora en **GitHub Actions** sin necesidad de un servidor 24/7.
+Bot ligero en Python que revisa periódicamente precios de perfumes en **Amazon México**, **Mercado Libre México** y **tiendas oficiales / perfumerías web confiables**, y envía alertas por Telegram cuando bajan de tu precio objetivo. Está diseñado para ejecutarse gratis cada 15 minutos en **GitHub Actions** sin necesidad de un servidor 24/7.
 
 ## Estructura del proyecto
 
@@ -8,7 +8,7 @@ Bot ligero en Python que revisa periódicamente precios de perfumes en **Amazon 
 perfume-price-bot/
 ├── .github/
 │   └── workflows/
-│       └── check_prices.yml   # Cron cada hora + auto-commit de state.json
+│       └── check_prices.yml   # Cron cada 15 min + auto-commit de state.json
 ├── scrapers/
 │   ├── __init__.py            # Despacho unificado get_price()
 │   ├── base.py                # Encabezados de navegador, fetch y parse_price()
@@ -57,7 +57,7 @@ Ejemplo:
 
 ## 2. Búsqueda automática multi-tienda (`wishlist.json`)
 
-En [wishlist.json](wishlist.json) puedes definir un perfume una sola vez y el bot lo busca automáticamente cada hora en **7 tiendas web confiables** de la lista **Don Michi 5.0**:
+En [wishlist.json](wishlist.json) puedes definir un perfume una sola vez y el bot lo busca automáticamente cada 15 minutos (en paralelo por tienda) en **7 tiendas web confiables** de la lista **Don Michi 5.0**:
 
 - **Shopify:** Sohrelia Perfumería (`sohrelia.com`), Cazanova Online (`cazanovaonline.mx`), Arome México (`arome.mx`), Aromica (`aromica.mx`).
 - **WooCommerce:** Bellaroma (`bellaroma.mx`).
@@ -141,4 +141,4 @@ python -m unittest discover -s tests -v
 4. Asegúrate de que en **Settings → Actions → General → Workflow permissions** esté habilitado **Read and write permissions**.
 5. Ve a la pestaña **Actions**, selecciona **Monitorear precios de perfumes** y pulsa **Run workflow**.
 
-El workflow se ejecutará automáticamente cada hora (`0 * * * *`) y solo hará commit cuando `state.json` cambie.
+El workflow se ejecutará automáticamente cada 15 minutos (`*/15 * * * *`) y solo hará commit cuando `state.json` cambie.

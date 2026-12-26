@@ -6,6 +6,7 @@ import logging
 import random
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -475,54 +476,81 @@ def _dispatch_store_search(
     raise ValueError(f"Plataforma no soportada para búsqueda: '{platform}'")
 
 
+def _search_single_store(
+    item: dict[str, Any],
+    store: dict[str, str],
+    query: str,
+    timeout: int,
+) -> list[SearchMatch]:
+    """Busca y valida coincidencias (incluyendo variante ml Shopify) en una tienda."""
+    try:
+        raw_matches = _dispatch_store_search(store, query, timeout=timeout)
+    except Exception as exc:
+        logger.warning(
+            "Error buscando '%s' en %s (%s): %s. Continuando con el resto...",
+            item.get("nombre", query),
+            store.get("nombre", store.get("id")),
+            store.get("dominio"),
+            exc,
+        )
+        return []
+
+    target_mls = _normalize_target_mls(item.get("ml"))
+    min_price = float(item.get("precio_minimo", 400.0))
+    is_shopify = store["plataforma"].strip().lower() == "shopify"
+    accepted: list[SearchMatch] = []
+
+    for match in raw_matches:
+        if not matches_wishlist_item(match, item):
+            continue
+
+        if is_shopify and target_mls:
+            title_mls = [
+                int(found) for found in ML_PATTERN.findall(normalize_seller_name(match.title))
+            ]
+            has_explicit_target_ml = any(m in target_mls for m in title_mls)
+            if match.has_multiple_prices or not has_explicit_target_ml:
+                resolved = resolve_shopify_ml_variant(
+                    match, target_mls, timeout=timeout
+                )
+                if resolved is None or not resolved.in_stock or resolved.price < min_price:
+                    continue
+                match = resolved
+
+        accepted.append(match)
+
+    return accepted
+
+
 def search_wishlist_item(
     item: dict[str, Any],
     stores: list[dict[str, str]] | None = None,
     timeout: int = 15,
     delay_range: tuple[float, float] = (0.15, 0.35),
 ) -> list[SearchMatch]:
-    """Busca un perfume en todas las tiendas confiables y retorna la mejor oferta por tienda."""
+    """Busca un perfume en paralelo en las tiendas confiables y retorna la mejor oferta."""
     store_list = stores if stores is not None else TRUSTED_WEB_STORES
+    if not store_list:
+        return []
+
     query = str(item["query"]).strip()
     best_per_store: dict[str, SearchMatch] = {}
+    max_workers = max(1, min(len(store_list), 7))
 
-    for index, store in enumerate(store_list):
-        if index > 0 and delay_range[1] > 0:
-            time.sleep(random.uniform(delay_range[0], delay_range[1]))
+    if max_workers == 1:
+        store_results = [_search_single_store(item, store_list[0], query, timeout)]
+    else:
+        store_results = []
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [
+                executor.submit(_search_single_store, item, store, query, timeout)
+                for store in store_list
+            ]
+            for future in as_completed(futures):
+                store_results.append(future.result())
 
-        try:
-            raw_matches = _dispatch_store_search(store, query, timeout=timeout)
-        except Exception as exc:
-            logger.warning(
-                "Error buscando '%s' en %s (%s): %s. Continuando con el resto...",
-                item.get("nombre", query),
-                store.get("nombre", store.get("id")),
-                store.get("dominio"),
-                exc,
-            )
-            continue
-
-        target_mls = _normalize_target_mls(item.get("ml"))
-        min_price = float(item.get("precio_minimo", 400.0))
-        is_shopify = store["plataforma"].strip().lower() == "shopify"
-
-        for match in raw_matches:
-            if not matches_wishlist_item(match, item):
-                continue
-
-            if is_shopify and target_mls:
-                title_mls = [
-                    int(found) for found in ML_PATTERN.findall(normalize_seller_name(match.title))
-                ]
-                has_explicit_target_ml = any(m in target_mls for m in title_mls)
-                if match.has_multiple_prices or not has_explicit_target_ml:
-                    resolved = resolve_shopify_ml_variant(
-                        match, target_mls, timeout=timeout
-                    )
-                    if resolved is None or not resolved.in_stock or resolved.price < min_price:
-                        continue
-                    match = resolved
-
+    for accepted in store_results:
+        for match in accepted:
             prev = best_per_store.get(match.store_id)
             if prev is None or match.price < prev.price:
                 best_per_store[match.store_id] = match

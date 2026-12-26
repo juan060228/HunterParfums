@@ -2,8 +2,12 @@ name: Monitorear precios de perfumes
 
 on:
   schedule:
-    - cron: "0 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
+
+concurrency:
+  group: check-prices
+  cancel-in-progress: false
 
 permissions:
   contents: write
