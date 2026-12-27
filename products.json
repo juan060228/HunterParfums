@@ -78,5 +78,101 @@
     "url": "https://www.mercadolibre.com.mx/perfume-rasasi-hawas-verde-100ml/p/MLM62023462",
     "precio_objetivo": 800.0,
     "solo_vendedores_confiables": true
+  },
+  {
+    "id": "ysl-myslf-le-parfum-100ml-amazon",
+    "nombre": "Yves Saint Laurent MYSLF Le Parfum 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B0DDTMT6R6",
+    "precio_objetivo": 2800.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "azzaro-tmw-parfum-100ml-amazon",
+    "nombre": "Azzaro The Most Wanted Parfum 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B09VN62HF3",
+    "precio_objetivo": 2000.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "vr-spicebomb-extreme-90ml-amazon",
+    "nombre": "Viktor & Rolf Spicebomb Extreme EDP 90ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B00WYP5ZHW",
+    "precio_objetivo": 1900.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "armaf-cdn-iconic-105ml-amazon",
+    "nombre": "Armaf Club de Nuit Iconic 105ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B0BQZ72PR3",
+    "precio_objetivo": 680.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "jpg-le-beau-le-parfum-125ml-amazon",
+    "nombre": "Jean Paul Gaultier Le Beau Le Parfum 125ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B09TTFM6H1",
+    "precio_objetivo": 1500.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "valentino-coral-fantasy-100ml-amazon",
+    "nombre": "Valentino Uomo Born in Roma Coral Fantasy EDT 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B09SWRGCTP",
+    "precio_objetivo": 2400.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "ysl-y-edp-100ml-amazon",
+    "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B07GB6B37N",
+    "precio_objetivo": 2600.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "missoni-wave-100ml-amazon",
+    "nombre": "Missoni Wave EDT 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B0892T1FZL",
+    "precio_objetivo": 900.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "halloween-man-x-125ml-amazon",
+    "nombre": "Halloween Man X EDT 125ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B07NPQ2MSZ",
+    "precio_objetivo": 600.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "french-avenue-essence-de-blanc-100ml-amazon",
+    "nombre": "French Avenue Essence de Blanc 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B0DH7YT264",
+    "precio_objetivo": 700.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "rasasi-hawas-verde-100ml-amazon",
+    "nombre": "Rasasi Hawas Verde 100ml",
+    "tienda": "amazon",
+    "url": "https://www.amazon.com.mx/dp/B0G1H18WLD",
+    "precio_objetivo": 800.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "versace-pour-homme-200ml-ml",
+    "nombre": "Versace Pour Homme EDT 200ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/versace-pour-homme-amaderado-oriental-eau-de-toilette-spray-200ml/p/MLM6166057",
+    "precio_objetivo": 1300.0,
+    "solo_vendedores_confiables": true
   }
 ]

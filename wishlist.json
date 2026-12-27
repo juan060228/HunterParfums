@@ -200,5 +200,32 @@
       "mujer",
       "dama"
     ]
+  },
+  {
+    "id": "ysl-myslf-le-parfum-100ml",
+    "nombre": "Yves Saint Laurent MYSLF Le Parfum 100ml",
+    "query": "MYSLF Le Parfum",
+    "precio_objetivo": 2800.0,
+    "ml": 100,
+    "palabras_requeridas": ["myslf", "le parfum"],
+    "palabras_excluidas": ["absolu", "edt", "eau de toilette", "60 ml", "60ml"]
+  },
+  {
+    "id": "vr-spicebomb-extreme-90ml",
+    "nombre": "Viktor & Rolf Spicebomb Extreme EDP 90ml",
+    "query": "Spicebomb Extreme",
+    "precio_objetivo": 1900.0,
+    "ml": 90,
+    "palabras_requeridas": ["spicebomb", "extreme"],
+    "palabras_excluidas": [
+      "infrared",
+      "night vision",
+      "dark leather",
+      "metallic",
+      "edt",
+      "eau de toilette",
+      "50 ml",
+      "50ml"
+    ]
   }
 ]
