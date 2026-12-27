@@ -1,7 +1,19 @@
 {
+  "armaf-cdn-iconic-105ml-amazon": {
+    "last_notified_at": "2026-12-27T23:31:01.535918+00:00",
+    "last_notified_price": 572.0
+  },
+  "azzaro-tmw-parfum-100ml-amazon": {
+    "last_notified_at": "2026-12-27T23:30:53.737275+00:00",
+    "last_notified_price": 1704.0
+  },
   "mancera-french-riviera-120ml-amazon": {
     "last_notified_at": "2026-12-25T20:47:23.357278+00:00",
     "last_notified_price": 2500.0
+  },
+  "vr-spicebomb-extreme-90ml-amazon": {
+    "last_notified_at": "2026-12-27T23:30:57.434724+00:00",
+    "last_notified_price": 1597.0
   },
   "wishlist:halloween-man-x-100-125ml:amora": {
     "last_notified_at": "2026-12-26T21:04:31.982821+00:00",
@@ -10,5 +22,9 @@
   "wishlist:versace-pour-homme-100ml:amora": {
     "last_notified_at": "2026-12-26T21:04:15.219122+00:00",
     "last_notified_price": 809.0
+  },
+  "ysl-myslf-le-parfum-100ml-amazon": {
+    "last_notified_at": "2026-12-27T23:30:49.756786+00:00",
+    "last_notified_price": 2599.0
   }
 }
