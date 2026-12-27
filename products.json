@@ -6,5 +6,77 @@
     "url": "https://www.amazon.com.mx/dp/B0BW9CQ292",
     "precio_objetivo": 2500.0,
     "solo_vendedores_confiables": true
+  },
+  {
+    "id": "mancera-french-riviera-120ml-ml",
+    "nombre": "Mancera French Riviera Eau de Parfum 120ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/perfume-mancera-french-riviera-120ml-edp-unisex/p/MLM49454352",
+    "precio_objetivo": 2400.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "ysl-y-edp-100ml-ml-catalogo",
+    "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/yves-saint-laurent-y-edp-eau-de-parfum-100-ml-para-hombre/p/MLM69638634",
+    "precio_objetivo": 2600.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "ysl-y-edp-100ml-ml-ficha2",
+    "nombre": "Yves Saint Laurent Y Eau de Parfum 100ml (Ficha 2)",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/perfume-le-parfum-y-eau-de-parfum-yves-saint-laurent-hombre/up/MLMU4617323221",
+    "precio_objetivo": 2600.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "valentino-coral-fantasy-100ml-ml",
+    "nombre": "Valentino Uomo Born in Roma Coral Fantasy EDT 100ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/perfume-valentino-uomo-born-in-roma-coral-fantasy-para-hombre-edt-100ml/p/MLM22978064",
+    "precio_objetivo": 2400.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "jpg-le-beau-le-parfum-125ml-ml",
+    "nombre": "Jean Paul Gaultier Le Beau Le Parfum 125ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/jean-paul-gaultier-le-beau-125-ml-edp-spray/up/MLMU3099852027",
+    "precio_objetivo": 1500.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "halloween-man-x-125ml-ml",
+    "nombre": "Halloween Man X EDT 125ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/halloween-man-x-edt-edt-125ml-para-hombre/p/MLM17341468",
+    "precio_objetivo": 600.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "french-avenue-essence-de-blanc-100ml-ml",
+    "nombre": "French Avenue Essence de Blanc 100ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/fragrance-world-essence-de-blanc-100ml-hombre-volumen-de-la-unidad-100-ml/p/MLM37984531",
+    "precio_objetivo": 700.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "armaf-cdn-iconic-105ml-ml",
+    "nombre": "Armaf Club de Nuit Iconic 105ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/perfume-armaf-club-de-nuit-iconic-eau-de-parfum-105-ml/p/MLM28067123",
+    "precio_objetivo": 680.0,
+    "solo_vendedores_confiables": true
+  },
+  {
+    "id": "rasasi-hawas-verde-100ml-ml",
+    "nombre": "Rasasi Hawas Verde 100ml",
+    "tienda": "mercadolibre",
+    "url": "https://www.mercadolibre.com.mx/perfume-rasasi-hawas-verde-100ml/p/MLM62023462",
+    "precio_objetivo": 800.0,
+    "solo_vendedores_confiables": true
   }
 ]

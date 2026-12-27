@@ -31,6 +31,7 @@ from scrapers.mercadolibre import (
     extract_mercadolibre_id,
     extract_mercadolibre_price,
     extract_mercadolibre_seller,
+    get_mercadolibre_offer,
     get_mercadolibre_price,
     get_mercadolibre_price_via_api,
 )
@@ -294,6 +295,10 @@ class TestMercadoLibreScraper(unittest.TestCase):
             ("product", "MLM16146778"),
         )
         self.assertEqual(
+            extract_mercadolibre_id("https://www.mercadolibre.com.mx/jean-paul-gaultier-le-beau-125-ml-edp-spray/up/MLMU3099852027"),
+            ("user_product", "MLMU3099852027"),
+        )
+        self.assertEqual(
             extract_mercadolibre_id("https://articulo.mercadolibre.com.mx/MLM-1234567890-perfume"),
             ("item", "MLM1234567890"),
         )
@@ -337,6 +342,33 @@ class TestMercadoLibreScraper(unittest.TestCase):
             price = get_mercadolibre_price("https://www.mercadolibre.com.mx/x/p/MLM16146778")
         self.assertEqual(price, 1520.0)
         mock_refresh.assert_called_once()
+
+    def test_client_credentials_fallback_to_html_when_app_not_enabled(self) -> None:
+        html = """
+        <html><body>
+          <h2 class="ui-pdp-seller__header__title">Vendido por BELLAROMA</h2>
+          <div class="ui-pdp-price__second-line">
+            <meta itemprop="price" content="642.00" />
+          </div>
+        </body></html>
+        """
+        env = {
+            "MELI_CLIENT_ID": "1234567890123456",
+            "MELI_CLIENT_SECRET": "abcdefghijklmnopqrstuvwxyz123456",
+        }
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch(
+                "scrapers.mercadolibre.get_mercadolibre_client_credentials_token",
+                side_effect=ScraperError("HTTP 400"),
+            ),
+            patch("scrapers.mercadolibre.fetch_html", return_value=(200, html)),
+        ):
+            offer = get_mercadolibre_offer(
+                "https://www.mercadolibre.com.mx/perfume-rasasi-hawas-verde-100ml/p/MLM62023462"
+            )
+        self.assertEqual(offer.price, 642.0)
+        self.assertEqual(offer.seller, "BELLAROMA")
 
 
 class TestOfficialScraper(unittest.TestCase):
